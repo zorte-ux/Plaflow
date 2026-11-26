@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Thème clair : évite un flash sombre au démarrage. L'interface réelle est dessinée par Compose. -->
+    <style name="Theme.Garderobe" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
