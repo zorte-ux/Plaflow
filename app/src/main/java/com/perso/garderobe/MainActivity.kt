@@ -297,6 +297,7 @@ fun Root(app: AppState) {
         }
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
+            UpdateChecker()
             when (tab) {
                 0 -> OutfitScreen(app)
                 1 -> WardrobeScreen(app)
