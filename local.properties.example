@@ -1,0 +1,3 @@
+# Copie ce fichier en "local.properties" (sans .example) et adapte le chemin.
+# Utilise des / (slashs) même sous Windows.
+sdk.dir=C:/Android
