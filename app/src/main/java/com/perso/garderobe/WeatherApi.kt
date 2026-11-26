@@ -38,7 +38,7 @@ object WeatherApi {
         val url = "https://api.open-meteo.com/v1/forecast" +
             "?latitude=${place.lat}&longitude=${place.lon}" +
             "&current=temperature_2m,apparent_temperature,precipitation,snowfall,wind_speed_10m,weather_code" +
-            "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum" +
+            "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max" +
             "&timezone=auto&forecast_days=1"
         val json = JSONObject(httpGet(url))
         val cur = json.getJSONObject("current")
@@ -53,7 +53,8 @@ object WeatherApi {
             code = cur.optInt("weather_code", 0),
             tempMin = daily.getJSONArray("temperature_2m_min").optDouble(0, 10.0),
             tempMax = daily.getJSONArray("temperature_2m_max").optDouble(0, 20.0),
-            rainSumToday = daily.getJSONArray("precipitation_sum").optDouble(0, 0.0)
+            rainSumToday = daily.getJSONArray("precipitation_sum").optDouble(0, 0.0),
+            rainChance = daily.optJSONArray("precipitation_probability_max")?.optDouble(0, 0.0) ?: 0.0
         )
     }
 

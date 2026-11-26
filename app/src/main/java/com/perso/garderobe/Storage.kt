@@ -33,6 +33,13 @@ class Storage(private val context: Context) {
         return parseWardrobe(text)
     }
 
+    /** Thème : 0 = automatique, 1 = clair, 2 = sombre. */
+    fun loadTheme(): Int = prefs.getInt("theme", 0)
+
+    fun saveTheme(mode: Int) {
+        prefs.edit().putInt("theme", mode).apply()
+    }
+
     fun loadPlace(): Place? {
         val name = prefs.getString("place_name", null) ?: return null
         val lat = prefs.getString("place_lat", null)?.toDoubleOrNull() ?: return null

@@ -22,7 +22,11 @@ enum class Style(val label: String) {
     SOIREE("Soirée")
 }
 
-/** Un vêtement de la garde-robe. warmth : 1 (très léger) à 5 (très chaud). */
+/**
+ * Un vêtement de la garde-robe. warmth : 1 (très léger) à 5 (très chaud).
+ * favorite = coup de cœur, dirty = au sale (exclu des suggestions),
+ * wornCount / lastWorn (jour depuis 1970) = historique, photoRev > 0 = une photo existe.
+ */
 data class Clothing(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -32,7 +36,12 @@ data class Clothing(
     val size: String,
     val warmth: Int,
     val waterproof: Boolean,
-    val style: Style
+    val style: Style,
+    val favorite: Boolean = false,
+    val dirty: Boolean = false,
+    val wornCount: Int = 0,
+    val lastWorn: Long = 0L,
+    val photoRev: Int = 0
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -44,6 +53,11 @@ data class Clothing(
         put("warmth", warmth)
         put("waterproof", waterproof)
         put("style", style.name)
+        put("favorite", favorite)
+        put("dirty", dirty)
+        put("wornCount", wornCount)
+        put("lastWorn", lastWorn)
+        put("photoRev", photoRev)
     }
 
     companion object {
@@ -58,7 +72,12 @@ data class Clothing(
             warmth = o.optInt("warmth", 2).coerceIn(1, 5),
             waterproof = o.optBoolean("waterproof", false),
             style = runCatching { Style.valueOf(o.getString("style")) }
-                .getOrDefault(Style.DECONTRACTE)
+                .getOrDefault(Style.DECONTRACTE),
+            favorite = o.optBoolean("favorite", false),
+            dirty = o.optBoolean("dirty", false),
+            wornCount = o.optInt("wornCount", 0),
+            lastWorn = o.optLong("lastWorn", 0L),
+            photoRev = o.optInt("photoRev", 0)
         )
     }
 }
@@ -88,12 +107,14 @@ data class Weather(
     val code: Int,             // code météo WMO
     val tempMin: Double,
     val tempMax: Double,
-    val rainSumToday: Double   // mm prévus sur la journée
+    val rainSumToday: Double,  // mm prévus sur la journée
+    val rainChance: Double = 0.0 // probabilité max de pluie aujourd'hui (%)
 ) {
     val isSnowing: Boolean
         get() = snowfall > 0.0 || code in 71..77 || code in 85..86
 
     val isRaining: Boolean
         get() = precipitation > 0.1 || rainSumToday >= Rules.RAIN_DAY_MM ||
+            rainChance >= Rules.RAIN_CHANCE_PCT ||
             code in 51..67 || code in 80..82 || code in 95..99
 }

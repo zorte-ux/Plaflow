@@ -14,6 +14,7 @@ import kotlin.random.Random
  *      haut + (pull/veste ou rien) + (manteau ou rien) + bas + chaussures
  *  leur donne un SCORE (plus c'est haut, mieux c'est) et garde la meilleure.
  *  Un peu de hasard (RANDOMNESS) permet de varier les propositions.
+ *  Les vêtements "au sale" ne sont jamais proposés.
  * ==========================================================================*/
 object Rules {
 
@@ -63,6 +64,8 @@ object Rules {
     // ---------- 3. PLUIE / NEIGE ----------
     /** Pluie cumulée prévue (mm) à partir de laquelle on considère "il va pleuvoir". */
     const val RAIN_DAY_MM = 1.0
+    /** Probabilité de pluie (%) à partir de laquelle on prévoit de l'imperméable. */
+    const val RAIN_CHANCE_PCT = 50.0
     /** Bonus si le manteau OU le pull/veste est imperméable quand il pleut. */
     const val BONUS_WATERPROOF_OUTER = 20.0
     /** Malus s'il pleut et qu'aucune couche extérieure n'est imperméable. */
@@ -83,7 +86,14 @@ object Rules {
     /** Écart de teinte à partir duquel deux couleurs sont "complémentaires". */
     const val COMPLEMENTARY_MIN = 150f
 
-    // ---------- 5. DIVERS ----------
+    // ---------- 5. FAVORIS ET ROTATION ----------
+    /** Bonus par vêtement favori (❤) dans la tenue. */
+    const val BONUS_FAVORITE = 3.0
+    /** Un vêtement porté il y a moins de RECENT_DAYS jours (2 = aujourd'hui ou hier) est pénalisé. */
+    const val RECENT_DAYS = 2
+    const val PENALTY_RECENT = 10.0
+
+    // ---------- 6. DIVERS ----------
     /** Hasard ajouté au score (en points) pour varier les propositions. 0 = toujours la même. */
     const val RANDOMNESS = 8.0
     /** En dessous de cette température, on ajoute un accessoire chaud s'il y en a un. */
@@ -92,6 +102,14 @@ object Rules {
     const val WIND_MENTION = 30.0
 
     // ---------- Fonctions de score (modifiables aussi) ----------
+
+    /** Bonus/malus propres à un vêtement : favori, porté récemment. today = jour depuis 1970. */
+    fun itemScore(c: Clothing, today: Long): Double {
+        var s = 0.0
+        if (c.favorite) s += BONUS_FAVORITE
+        if (c.lastWorn > 0L && today - c.lastWorn < RECENT_DAYS) s -= PENALTY_RECENT
+        return s
+    }
 
     fun upperScore(
         temp: Double, wet: Boolean,
@@ -213,23 +231,28 @@ object OutfitEngine {
 
     /**
      * Compose une tenue. [exclude] = signatures déjà proposées (pour "Autre proposition").
+     * [today] = jour actuel (jours depuis 1970) pour la rotation des vêtements portés.
      * Peut être lent avec une énorme garde-robe : appeler hors du thread principal.
      */
     fun suggest(
         wardrobe: List<Clothing>,
         weather: Weather,
         style: Style?,
-        exclude: Set<String>
+        exclude: Set<String>,
+        today: Long
     ): OutfitResult {
-        val pool = wardrobe.filter { style == null || it.style == style }
-        val suffix = if (style != null) " de style « ${style.label} »" else ""
+        val pool = wardrobe.filter { !it.dirty && (style == null || it.style == style) }
+        val context = buildString {
+            if (style != null) append(" pour le style « ${style.label} »")
+            if (wardrobe.any { it.dirty }) append(" (vêtements au sale exclus)")
+        }
 
         val tops = pool.filter { it.category == Category.HAUT }
         val bottoms = pool.filter { it.category == Category.BAS }
         val shoes = pool.filter { it.category == Category.CHAUSSURES }
-        if (tops.isEmpty()) return OutfitResult.Missing("Il te faut au moins un haut$suffix dans ta garde-robe.")
-        if (bottoms.isEmpty()) return OutfitResult.Missing("Il te faut au moins un bas$suffix dans ta garde-robe.")
-        if (shoes.isEmpty()) return OutfitResult.Missing("Il te faut au moins une paire de chaussures$suffix.")
+        if (tops.isEmpty()) return OutfitResult.Missing("Aucun haut disponible$context. Ajoute-en dans ta garde-robe.")
+        if (bottoms.isEmpty()) return OutfitResult.Missing("Aucun bas disponible$context. Ajoute-en dans ta garde-robe.")
+        if (shoes.isEmpty()) return OutfitResult.Missing("Aucune paire de chaussures disponible$context.")
 
         val layers: List<Clothing?> = listOf<Clothing?>(null) + pool.filter { it.category == Category.PULL }
         val coats: List<Clothing?> = listOf<Clothing?>(null) + pool.filter { it.category == Category.MANTEAU }
@@ -239,18 +262,24 @@ object OutfitEngine {
         val snowing = weather.isSnowing
         val wet = raining || snowing
         val infos = pool.associate { it.id to Rules.colorInfo(it.colorArgb) }
+        val itemScores = pool.associate { it.id to Rules.itemScore(it, today) }
 
         fun search(ignoreExclude: Boolean): Candidate? {
             var best: Candidate? = null
             var bestScore = Double.NEGATIVE_INFINITY
             for (top in tops) for (layer in layers) for (coat in coats) {
-                val upper = Rules.upperScore(temp, wet, top, layer, coat)
+                val upper = Rules.upperScore(temp, wet, top, layer, coat) +
+                    itemScores.getValue(top.id) +
+                    (layer?.let { itemScores.getValue(it.id) } ?: 0.0) +
+                    (coat?.let { itemScores.getValue(it.id) } ?: 0.0)
                 for (bottom in bottoms) for (shoe in shoes) {
                     val colors = Rules.colorScore(
                         listOfNotNull(top, layer, coat, bottom, shoe).map { infos.getValue(it.id) }
                     )
                     val score = upper +
                         Rules.lowerScore(temp, raining, snowing, bottom, shoe) +
+                        itemScores.getValue(bottom.id) +
+                        itemScores.getValue(shoe.id) +
                         colors +
                         Random.nextDouble() * Rules.RANDOMNESS
                     if (score > bestScore) {
@@ -281,6 +310,27 @@ object OutfitEngine {
         return OutfitResult.Ok(
             Outfit(best.top, best.layer, best.coat, best.bottom, best.shoes, accessory, explanation)
         )
+    }
+
+    /** Petits conseils pratiques selon la météo (affichés sur l'écran Tenue). */
+    fun tips(w: Weather, temp: Double): List<String> {
+        val t = mutableListOf<String>()
+        if (w.isSnowing) {
+            t.add("❄️ Neige : privilégie des chaussures imperméables.")
+        } else if (w.isRaining) {
+            val pct = if (w.rainChance > 0.0) " (${w.rainChance.roundToInt()} %)" else ""
+            t.add("☔ Pluie probable$pct : prends un parapluie.")
+        }
+        if (temp < 5) t.add("🧣 Il fait très froid : bonnet, écharpe et gants si tu en as.")
+        if (temp >= 26 && w.code <= 1) t.add("🕶️ Grand soleil : lunettes de soleil et crème solaire.")
+        if (w.windKmh >= Rules.WIND_MENTION) {
+            t.add("💨 Vent soutenu (${w.windKmh.roundToInt()} km/h) : une couche coupe-vent aide.")
+        }
+        val spread = w.tempMax - w.tempMin
+        if (spread >= 10) {
+            t.add("🌡️ ${spread.roundToInt()}° d'écart dans la journée : prévois une couche facile à enlever.")
+        }
+        return t
     }
 
     private fun explain(w: Weather, temp: Double, c: Candidate, infos: List<ColorInfo>): String {

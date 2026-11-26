@@ -4,13 +4,16 @@ import android.Manifest
 import android.graphics.Color as AColor
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,25 +30,23 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,13 +60,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import java.time.LocalTime
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -100,11 +107,47 @@ fun warmthLabel(w: Int) = when (w) {
     else -> "très chaud"
 }
 
+fun warmthDots(w: Int): String = "●".repeat(w) + "○".repeat(5 - w)
+
+fun categoryEmoji(c: Category): String = when (c) {
+    Category.HAUT -> "👕"
+    Category.PULL -> "🧶"
+    Category.BAS -> "👖"
+    Category.CHAUSSURES -> "👟"
+    Category.MANTEAU -> "🧥"
+    Category.ACCESSOIRE -> "🧣"
+}
+
+fun weatherEmoji(code: Int, snowing: Boolean): String = when {
+    snowing -> "❄️"
+    code == 0 -> "☀️"
+    code in 1..2 -> "🌤️"
+    code == 3 -> "☁️"
+    code == 45 || code == 48 -> "🌫️"
+    code in 51..67 -> "🌧️"
+    code in 71..77 -> "❄️"
+    code in 80..82 -> "🌦️"
+    code in 95..99 -> "⛈️"
+    else -> "🌡️"
+}
+
+fun greeting(): String {
+    val h = LocalTime.now().hour
+    return when {
+        h < 5 -> "Bonne nuit 🌙"
+        h < 12 -> "Bonjour ☀️"
+        h < 18 -> "Bon après-midi 👋"
+        else -> "Bonsoir 🌙"
+    }
+}
+
 fun sampleClothes(): List<Clothing> {
     fun c(n: String, cat: Category, col: String, size: String, w: Int, wp: Boolean, st: Style): Clothing {
         val argb = PALETTE.first { it.first == col }.second
-        return Clothing(name = n, category = cat, colorName = col, colorArgb = argb, size = size,
-            warmth = w, waterproof = wp, style = st)
+        return Clothing(
+            name = n, category = cat, colorName = col, colorArgb = argb, size = size,
+            warmth = w, waterproof = wp, style = st
+        )
     }
     return listOf(
         c("T-shirt blanc", Category.HAUT, "Blanc", "M", 1, false, Style.DECONTRACTE),
@@ -125,6 +168,25 @@ fun sampleClothes(): List<Clothing> {
     )
 }
 
+// ============================ COMPOSANTS COMMUNS ============================
+
+/** Carte arrondie avec une légère ombre. */
+@Composable
+fun AppCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        content = content
+    )
+}
+
+@Composable
+fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+}
+
 @Composable
 fun ColorDot(argb: Int, size: Dp = 28.dp, selected: Boolean = false) {
     Box(
@@ -138,6 +200,45 @@ fun ColorDot(argb: Int, size: Dp = 28.dp, selected: Boolean = false) {
                 CircleShape
             )
     )
+}
+
+/** Vignette d'un vêtement : sa photo si elle existe, sinon un carré de sa couleur avec une icône. */
+@Composable
+fun ItemThumb(id: String, photoRev: Int, argb: Int, category: Category, size: Dp) {
+    val ctx = LocalContext.current
+    val bmp = remember(id, photoRev) { if (photoRev > 0) PhotoStore.load(ctx, id) else null }
+    val shape = RoundedCornerShape(size / 4)
+    if (bmp != null) {
+        Image(
+            bitmap = bmp,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(size).clip(shape)
+        )
+    } else {
+        Box(
+            Modifier
+                .size(size)
+                .clip(shape)
+                .background(Color(argb))
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(categoryEmoji(category), fontSize = (size.value * 0.45f).sp)
+        }
+    }
+}
+
+@Composable
+fun StatPill(text: String) {
+    Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.22f)) {
+        Text(
+            text,
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
 }
 
 // ============================ ÉCRAN TENUE ============================
@@ -172,13 +273,48 @@ fun OutfitScreen(app: AppState) {
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Ma tenue du jour", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Column {
+            Text(
+                greeting(),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "Ta tenue du jour",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
+        }
 
-        WeatherCard(app, onRefresh = { refresh() })
+        WeatherHero(app, onRefresh = { refresh() })
 
-        Text("Style", style = MaterialTheme.typography.titleMedium)
+        val w = app.weather
+        if (w != null) {
+            val tips = OutfitEngine.tips(w, Rules.effectiveTemperature(w))
+            if (tips.isNotEmpty()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tips.forEach {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        SectionTitle("Style")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = app.styleFilter == null,
@@ -197,18 +333,29 @@ fun OutfitScreen(app: AppState) {
         Button(
             onClick = { scope.launch { app.suggest(false) } },
             enabled = app.weather != null && !app.loading,
+            shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth().height(64.dp)
         ) {
-            Text("Que mettre aujourd'hui ?", style = MaterialTheme.typography.titleMedium)
+            Text("✨ Que mettre aujourd'hui ?", style = MaterialTheme.typography.titleMedium)
         }
 
         when (val r = app.result) {
             is OutfitResult.Ok -> {
                 OutfitCard(r.outfit)
-                OutlinedButton(
-                    onClick = { scope.launch { app.suggest(true) } },
-                    modifier = Modifier.fillMaxWidth().height(56.dp)
-                ) { Text("Autre proposition") }
+                val worn = app.wornSignature == r.outfit.signature
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { scope.launch { app.suggest(true) } },
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.weight(1f).height(54.dp)
+                    ) { Text("🔄 Autre idée") }
+                    Button(
+                        onClick = { app.wearToday(r.outfit) },
+                        enabled = !worn,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.weight(1f).height(54.dp)
+                    ) { Text(if (worn) "Portée ✔" else "👍 Je la porte") }
+                }
             }
             is OutfitResult.Missing -> Text(r.message, color = MaterialTheme.colorScheme.error)
             null -> {}
@@ -217,58 +364,111 @@ fun OutfitScreen(app: AppState) {
 }
 
 @Composable
-fun WeatherCard(app: AppState, onRefresh: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val w = app.weather
+fun WeatherHero(app: AppState, onRefresh: () -> Unit) {
+    val w = app.weather
+    val gradient = when {
+        w != null && w.isSnowing -> listOf(Color(0xFF4A6FA5), Color(0xFF9DB7D5))
+        w != null && w.isRaining -> listOf(Color(0xFF334155), Color(0xFF64748B))
+        w != null && w.code <= 1 -> listOf(Color(0xFFF97316), Color(0xFFFBBF24))
+        else -> listOf(Color(0xFF4F46E5), Color(0xFF7C83FF))
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.linearGradient(gradient), RoundedCornerShape(28.dp))
+            .padding(20.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (w != null) "📍 ${w.city}" else "Météo",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onRefresh, enabled = !app.loading) {
+                    Text("🔄 Actualiser", color = Color.White)
+                }
+            }
             if (app.loading) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    Text("Récupération de la météo…")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                    Text("Récupération de la météo…", color = Color.White)
                 }
             } else if (w != null) {
-                Text("${w.city} · ${WeatherApi.describe(w.code)}", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${w.feelsLike.roundToInt()}°C ressentis (réel ${w.temperature.roundToInt()}°C)",
-                    style = MaterialTheme.typography.headlineSmall
-                )
-                Text("Min ${w.tempMin.roundToInt()}° · Max ${w.tempMax.roundToInt()}° · Vent ${w.windKmh.roundToInt()} km/h")
-                val mm = "%.1f".format(max(w.rainSumToday, w.precipitation))
-                Text(
-                    when {
-                        w.isSnowing -> "Neige en cours"
-                        w.isRaining -> "Pluie : $mm mm aujourd'hui"
-                        else -> "Pas de pluie prévue"
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "${w.temperature.roundToInt()}°",
+                            fontSize = 64.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            "${WeatherApi.describe(w.code)} · ressenti ${w.feelsLike.roundToInt()}°",
+                            color = Color.White
+                        )
                     }
-                )
+                    Text(weatherEmoji(w.code, w.isSnowing), fontSize = 64.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatPill("↓${w.tempMin.roundToInt()}° ↑${w.tempMax.roundToInt()}°")
+                    StatPill("💨 ${w.windKmh.roundToInt()} km/h")
+                    StatPill("☔ ${w.rainChance.roundToInt()} %")
+                }
             } else {
-                Text("Météo non chargée.")
+                Text("Météo non chargée.", color = Color.White)
             }
-            app.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            OutlinedButton(
-                onClick = onRefresh,
-                enabled = !app.loading,
-                modifier = Modifier.fillMaxWidth().height(48.dp)
-            ) { Text("Actualiser la météo") }
+            app.message?.let { Text(it, color = Color.White, fontWeight = FontWeight.SemiBold) }
         }
     }
 }
 
 @Composable
 fun OutfitCard(o: Outfit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    AppCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             o.slots().forEach { (label, item) ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ColorDot(item.colorArgb)
-                    Column {
-                        Text(label, style = MaterialTheme.typography.labelMedium)
-                        Text(item.name, fontWeight = FontWeight.SemiBold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    ItemThumb(item.id, item.photoRev, item.colorArgb, item.category, 64.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            label.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            item.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "${item.colorName} · chaleur ${item.warmth}/5" +
+                                if (item.waterproof) " · 💧" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
+                    if (item.favorite) Text("❤️")
                 }
             }
-            HorizontalDivider()
-            Text(o.explanation, style = MaterialTheme.typography.bodyMedium)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    o.explanation,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
         }
     }
 }
@@ -281,20 +481,51 @@ fun WardrobeScreen(app: AppState) {
     var editing by remember { mutableStateOf<Clothing?>(null) }
     var creating by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf<Category?>(null) }
+    var query by remember { mutableStateOf("") }
     var toDelete by remember { mutableStateOf<Clothing?>(null) }
 
     if (creating || editing != null) {
         ClothingForm(
             initial = editing,
             onSave = { app.addOrUpdate(it); creating = false; editing = null },
-            onCancel = { creating = false; editing = null }
+            onCancel = { creating = false; editing = null },
+            onDelete = { toDelete = editing }
         )
     } else {
-        val shown = app.clothes.filter { filter == null || it.category == filter }
+        val shown = app.clothes
+            .filter { c ->
+                (filter == null || c.category == filter) &&
+                    (query.isBlank() ||
+                        c.name.contains(query, ignoreCase = true) ||
+                        c.colorName.contains(query, ignoreCase = true))
+            }
+            .sortedWith(compareBy<Clothing>({ it.category.ordinal }, { it.name.lowercase() }))
+        val dirtyCount = app.clothes.count { it.dirty }
+
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
+                Text(
+                    "Ma garde-robe",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)
+                )
+                Text(
+                    "${app.clothes.size} vêtement(s)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("🔍 Rechercher (nom, couleur)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                )
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     item {
@@ -304,43 +535,71 @@ fun WardrobeScreen(app: AppState) {
                         FilterChip(selected = filter == c, onClick = { filter = c }, label = { Text(c.label) })
                     }
                 }
+                if (dirtyCount > 0) {
+                    TextButton(
+                        onClick = { app.markAllClean() },
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    ) { Text("🧺 Tout remettre au propre ($dirtyCount au sale)") }
+                }
                 if (app.clothes.isEmpty()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Ta garde-robe est vide. Ajoute tes vêtements avec le bouton « Ajouter ».")
                         OutlinedButton(onClick = { app.addSamples() }) { Text("Ajouter des vêtements d'exemple") }
                     }
                 } else if (shown.isEmpty()) {
-                    Text("Aucun vêtement dans cette catégorie.", Modifier.padding(16.dp))
+                    Text("Aucun vêtement ne correspond.", Modifier.padding(16.dp))
                 }
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(shown, key = { it.id }) { c ->
-                        Card(Modifier.fillMaxWidth()) {
+                        AppCard(
+                            Modifier
+                                .fillMaxWidth()
+                                .alpha(if (c.dirty) 0.55f else 1f)
+                                .clickable { editing = c }
+                        ) {
                             Row(
                                 Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                ColorDot(c.colorArgb, 36.dp)
+                                ItemThumb(c.id, c.photoRev, c.colorArgb, c.category, 68.dp)
                                 Column(Modifier.weight(1f)) {
-                                    Text(c.name, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        "${c.category.label} · ${c.colorName} · taille ${c.size}",
-                                        style = MaterialTheme.typography.bodySmall
+                                        c.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        "Chaleur ${c.warmth}/5 · ${c.style.label}" +
-                                            if (c.waterproof) " · imperméable" else "",
-                                        style = MaterialTheme.typography.bodySmall
+                                        "${c.category.label} · ${c.colorName} · ${c.size}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Text(
+                                        "${warmthDots(c.warmth)} · ${c.style.label}" +
+                                            if (c.waterproof) " · 💧" else "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (c.wornCount > 0) {
+                                        Text(
+                                            "Porté ${c.wornCount} fois",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
-                                IconButton(onClick = { editing = c }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Modifier")
-                                }
-                                IconButton(onClick = { toDelete = c }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Supprimer")
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    IconButton(onClick = { app.toggleFavorite(c) }) {
+                                        Text(if (c.favorite) "❤️" else "🤍", fontSize = 22.sp)
+                                    }
+                                    IconButton(onClick = { app.toggleDirty(c) }) {
+                                        Text(if (c.dirty) "🧺" else "✨", fontSize = 20.sp)
+                                    }
                                 }
                             }
                         }
@@ -350,9 +609,9 @@ fun WardrobeScreen(app: AppState) {
             ExtendedFloatingActionButton(
                 onClick = { creating = true },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Ajouter") }
-            )
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) { Text("＋ Ajouter", fontWeight = FontWeight.SemiBold) }
         }
     }
 
@@ -361,7 +620,14 @@ fun WardrobeScreen(app: AppState) {
             onDismissRequest = { toDelete = null },
             title = { Text("Supprimer ?") },
             text = { Text("« ${c.name} » sera retiré de ta garde-robe.") },
-            confirmButton = { TextButton(onClick = { app.remove(c); toDelete = null }) { Text("Supprimer") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    app.remove(c)
+                    toDelete = null
+                    editing = null
+                    creating = false
+                }) { Text("Supprimer") }
+            },
             dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Annuler") } }
         )
     }
@@ -369,8 +635,15 @@ fun WardrobeScreen(app: AppState) {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun ClothingForm(initial: Clothing?, onSave: (Clothing) -> Unit, onCancel: () -> Unit) {
-    BackHandler { onCancel() }
+fun ClothingForm(
+    initial: Clothing?,
+    onSave: (Clothing) -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val itemId = remember { initial?.id ?: UUID.randomUUID().toString() }
+    val baseRev = initial?.photoRev ?: 0
 
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var category by remember { mutableStateOf(initial?.category ?: Category.HAUT) }
@@ -381,6 +654,21 @@ fun ClothingForm(initial: Clothing?, onSave: (Clothing) -> Unit, onCancel: () ->
     var warmth by remember { mutableIntStateOf(initial?.warmth ?: 2) }
     var waterproof by remember { mutableStateOf(initial?.waterproof ?: false) }
     var style by remember { mutableStateOf(initial?.style ?: Style.DECONTRACTE) }
+    var favorite by remember { mutableStateOf(initial?.favorite ?: false) }
+    var dirty by remember { mutableStateOf(initial?.dirty ?: false) }
+    var photoRev by remember { mutableIntStateOf(baseRev) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && PhotoStore.save(ctx, itemId, uri)) {
+            photoRev = max(photoRev, baseRev) + 1
+        }
+    }
+
+    val cancel = {
+        if (initial == null && photoRev > 0) PhotoStore.delete(ctx, itemId)
+        onCancel()
+    }
+    BackHandler { cancel() }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -391,20 +679,35 @@ fun ClothingForm(initial: Clothing?, onSave: (Clothing) -> Unit, onCancel: () ->
             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
         )
 
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ItemThumb(itemId, photoRev, colorArgb, category, 96.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Button(
+                    onClick = {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("📷 Choisir une photo") }
+                if (photoRev > 0) {
+                    TextButton(onClick = { photoRev = 0 }) { Text("Retirer la photo") }
+                }
+            }
+        }
+
         OutlinedTextField(
             value = name, onValueChange = { name = it },
             label = { Text("Nom (ex : Jean slim bleu)") },
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
 
-        Text("Catégorie", style = MaterialTheme.typography.titleMedium)
+        SectionTitle("Catégorie")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Category.entries.forEach { c ->
                 FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.label) })
             }
         }
 
-        Text("Couleur", style = MaterialTheme.typography.titleMedium)
+        SectionTitle("Couleur")
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -452,7 +755,7 @@ fun ClothingForm(initial: Clothing?, onSave: (Clothing) -> Unit, onCancel: () ->
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
 
-        Text("Chaleur : $warmth/5 (${warmthLabel(warmth)})", style = MaterialTheme.typography.titleMedium)
+        SectionTitle("Chaleur : $warmth/5 (${warmthLabel(warmth)})")
         Slider(
             value = warmth.toFloat(),
             onValueChange = { warmth = it.roundToInt() },
@@ -462,10 +765,20 @@ fun ClothingForm(initial: Clothing?, onSave: (Clothing) -> Unit, onCancel: () ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(checked = waterproof, onCheckedChange = { waterproof = it })
             Spacer(Modifier.width(12.dp))
-            Text("Imperméable")
+            Text("💧 Imperméable")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = favorite, onCheckedChange = { favorite = it })
+            Spacer(Modifier.width(12.dp))
+            Text("❤️ Favori (proposé plus souvent)")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = dirty, onCheckedChange = { dirty = it })
+            Spacer(Modifier.width(12.dp))
+            Text("🧺 Au sale (jamais proposé)")
         }
 
-        Text("Style", style = MaterialTheme.typography.titleMedium)
+        SectionTitle("Style")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Style.entries.forEach { s ->
                 FilterChip(selected = style == s, onClick = { style = s }, label = { Text(s.label) })
@@ -473,12 +786,17 @@ fun ClothingForm(initial: Clothing?, onSave: (Clothing) -> Unit, onCancel: () ->
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(52.dp)) { Text("Annuler") }
+            OutlinedButton(
+                onClick = { cancel() },
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.weight(1f).height(54.dp)
+            ) { Text("Annuler") }
             Button(
                 onClick = {
+                    if (photoRev == 0 && baseRev > 0) PhotoStore.delete(ctx, itemId)
                     onSave(
                         Clothing(
-                            id = initial?.id ?: UUID.randomUUID().toString(),
+                            id = itemId,
                             name = name.trim(),
                             category = category,
                             colorName = colorName.trim(),
@@ -486,13 +804,24 @@ fun ClothingForm(initial: Clothing?, onSave: (Clothing) -> Unit, onCancel: () ->
                             size = size.trim(),
                             warmth = warmth,
                             waterproof = waterproof,
-                            style = style
+                            style = style,
+                            favorite = favorite,
+                            dirty = dirty,
+                            wornCount = initial?.wornCount ?: 0,
+                            lastWorn = initial?.lastWorn ?: 0L,
+                            photoRev = photoRev
                         )
                     )
                 },
                 enabled = name.isNotBlank(),
-                modifier = Modifier.weight(1f).height(52.dp)
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.weight(1f).height(54.dp)
             ) { Text("Enregistrer") }
+        }
+        if (initial != null) {
+            TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
+                Text("🗑 Supprimer ce vêtement", color = MaterialTheme.colorScheme.error)
+            }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -500,6 +829,7 @@ fun ClothingForm(initial: Clothing?, onSave: (Clothing) -> Unit, onCancel: () ->
 
 // ============================ ÉCRAN RÉGLAGES ============================
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(app: AppState) {
     val scope = rememberCoroutineScope()
@@ -532,41 +862,88 @@ fun SettingsScreen(app: AppState) {
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text("Réglages", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
 
-        Text("Lieu de la météo", style = MaterialTheme.typography.titleMedium)
-        Text("Actuel : ${app.place?.name ?: "position GPS du téléphone"}")
-        OutlinedTextField(
-            value = cityInput, onValueChange = { cityInput = it },
-            label = { Text("Ville (ex : Lyon)") },
-            singleLine = true, modifier = Modifier.fillMaxWidth()
-        )
-        Button(
-            onClick = { scope.launch { info = if (app.setCity(cityInput)) "Ville enregistrée ✔" else app.message } },
-            enabled = cityInput.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text("Utiliser cette ville") }
-        OutlinedButton(
-            onClick = {
-                app.useGps()
-                info = "GPS activé : appuie sur « Actualiser la météo » dans l'onglet Tenue."
-            },
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text("Revenir à ma position GPS") }
+        AppCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("🎨 Apparence")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "Automatique", 1 to "Clair", 2 to "Sombre").forEach { (mode, label) ->
+                        FilterChip(
+                            selected = app.themeMode == mode,
+                            onClick = { app.setTheme(mode) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+        }
 
-        HorizontalDivider()
+        AppCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("📊 Statistiques")
+                val total = app.clothes.size
+                val fav = app.clothes.count { it.favorite }
+                val dirty = app.clothes.count { it.dirty }
+                val most = app.clothes.filter { it.wornCount > 0 }.maxByOrNull { it.wornCount }
+                Text("👕 $total vêtements · ❤️ $fav favoris · 🧺 $dirty au sale")
+                if (most != null) Text("🏆 Le plus porté : ${most.name} (${most.wornCount} fois)")
+                Text(
+                    "Astuce : « Je la porte » sur l'écran Tenue fait tourner tes vêtements pour éviter de remettre toujours les mêmes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
-        Text("Sauvegarde de la garde-robe", style = MaterialTheme.typography.titleMedium)
-        Button(
-            onClick = { exportLauncher.launch("garde-robe.json") },
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text("Exporter (JSON)") }
-        OutlinedButton(
-            onClick = { importLauncher.launch(arrayOf("*/*")) },
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text("Importer (JSON)") }
+        AppCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("📍 Lieu de la météo")
+                Text("Actuel : ${app.place?.name ?: "position GPS du téléphone"}")
+                OutlinedTextField(
+                    value = cityInput, onValueChange = { cityInput = it },
+                    label = { Text("Ville (ex : Lyon)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = { scope.launch { info = if (app.setCity(cityInput)) "Ville enregistrée ✔" else app.message } },
+                    enabled = cityInput.isNotBlank(),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) { Text("Utiliser cette ville") }
+                OutlinedButton(
+                    onClick = {
+                        app.useGps()
+                        info = "GPS activé : appuie sur « Actualiser » dans l'onglet Tenue."
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) { Text("Revenir à ma position GPS") }
+            }
+        }
+
+        AppCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("💾 Sauvegarde")
+                Button(
+                    onClick = { exportLauncher.launch("garde-robe.json") },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) { Text("Exporter (JSON)") }
+                OutlinedButton(
+                    onClick = { importLauncher.launch(arrayOf("*/*")) },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) { Text("Importer (JSON)") }
+                Text(
+                    "Les photos ne sont pas incluses dans la sauvegarde JSON.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
         info?.let { Text(it) }
     }
