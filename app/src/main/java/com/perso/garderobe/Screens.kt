@@ -918,6 +918,8 @@ fun SettingsScreen(app: AppState) {
             }
         }
 
+        UpdateSettingsCard(app)
+
         AppCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionTitle("📊 Statistiques")

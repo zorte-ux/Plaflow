@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,7 +39,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -141,6 +146,60 @@ class AppState(context: Context) {
     var themeMode by mutableIntStateOf(storage.loadTheme())
     var wornSignature by mutableStateOf<String?>(null)
     private val seen = mutableSetOf<String>()
+
+    // ---- mise à jour depuis GitHub ----
+    var update by mutableStateOf<UpdateInfo?>(null)
+    var updateMessage by mutableStateOf<String?>(null)
+    var updateChecking by mutableStateOf(false)
+    var updateProgress by mutableStateOf<Float?>(null) // null = pas de téléchargement en cours
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val installedBuild: Long get() = Updater.installedVersion(appContext)
+
+    suspend fun checkUpdate(manual: Boolean) {
+        if (updateChecking || updateProgress != null) return
+        updateChecking = true
+        if (manual) updateMessage = null
+        try {
+            val info = Updater.check(appContext)
+            update = info
+            if (manual) updateMessage = if (info == null) "Tu as déjà la dernière version ✔" else null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (manual) updateMessage = "Vérification impossible : ${e.message ?: "erreur réseau"}"
+        } finally {
+            updateChecking = false
+        }
+    }
+
+    /** Télécharge puis installe la mise à jour (continue même si tu changes d'onglet). */
+    fun startUpdate() {
+        scope.launch { downloadAndInstall() }
+    }
+
+    private suspend fun downloadAndInstall() {
+        val info = update ?: return
+        if (updateProgress != null) return
+        if (!Updater.canInstall(appContext)) {
+            updateMessage = "Autorise d'abord l'installation depuis Garde-robe, puis reviens appuyer sur « Mettre à jour »."
+            Updater.openInstallSettings(appContext)
+            return
+        }
+        updateMessage = null
+        updateProgress = 0f
+        try {
+            val file = Updater.download(appContext, info) { updateProgress = it }
+            Updater.install(appContext, file)
+            updateMessage = "Installation lancée : valide à l'écran, l'appli va redémarrer."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            updateMessage = "Mise à jour impossible : ${e.message ?: "erreur"}"
+        } finally {
+            updateProgress = null
+        }
+    }
 
     init {
         clothes.addAll(storage.loadWardrobe())
@@ -282,6 +341,8 @@ fun Root(app: AppState) {
     val labels = listOf("Tenue", "Garde-robe", "Réglages")
     val icons = listOf("👕", "🧺", "⚙️")
 
+    LaunchedEffect(Unit) { app.checkUpdate(false) }
+
     Scaffold(
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
@@ -296,12 +357,14 @@ fun Root(app: AppState) {
             }
         }
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            UpdateChecker()
-            when (tab) {
-                0 -> OutfitScreen(app)
-                1 -> WardrobeScreen(app)
-                else -> SettingsScreen(app)
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            UpdateBanner(app)
+            Box(Modifier.weight(1f).fillMaxSize()) {
+                when (tab) {
+                    0 -> OutfitScreen(app)
+                    1 -> WardrobeScreen(app)
+                    else -> SettingsScreen(app)
+                }
             }
         }
     }
