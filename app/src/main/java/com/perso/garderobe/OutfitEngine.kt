@@ -44,7 +44,7 @@ object Rules {
         else -> 11     // grand froid : plusieurs couches
     }
 
-    /** Chaleur visée pour le bas (pantalon/short) et les chaussures. */
+    /** Chaleur visée pour le bas (pantalon/short). Les chaussures n'ont pas de chaleur. */
     fun targetLowerWarmth(t: Double): Int = when {
         t >= 24 -> 1
         t >= 14 -> 2
@@ -52,10 +52,9 @@ object Rules {
         else -> 4
     }
 
-    /** Points perdus par point d'écart avec la chaleur visée (haut / bas / chaussures). */
+    /** Points perdus par point d'écart avec la chaleur visée (haut / bas). */
     const val W_UPPER_WARMTH = 10.0
     const val W_LOWER_WARMTH = 4.0
-    const val W_SHOES_WARMTH = 3.0
 
     /** Au-dessus de cette température, un manteau est pénalisé. */
     const val COAT_UNNECESSARY_ABOVE = 18.0
@@ -96,8 +95,14 @@ object Rules {
     // ---------- 6. DIVERS ----------
     /** Hasard ajouté au score (en points) pour varier les propositions. 0 = toujours la même. */
     const val RANDOMNESS = 8.0
-    /** En dessous de cette température, on ajoute un accessoire chaud s'il y en a un. */
-    const val ACCESSORY_BELOW = 8.0
+    /** Sous cette température (°C), on propose un bonnet. */
+    const val BONNET_BELOW = 6.0
+    /** Sous cette température (°C), on propose une écharpe. */
+    const val ECHARPE_BELOW = 8.0
+    /** À partir de cette température (°C) et avec du soleil, on propose une casquette. */
+    const val CASQUETTE_FROM = 22.0
+    /** Une sacoche est toujours proposée si tu en as une (mets false pour la désactiver). */
+    const val SACOCHE_ALWAYS = true
     /** Vent (km/h) à partir duquel on le mentionne. */
     const val WIND_MENTION = 30.0
 
@@ -133,7 +138,6 @@ object Rules {
         var s = 0.0
         val target = targetLowerWarmth(temp)
         s -= abs(bottom.warmth - target) * W_LOWER_WARMTH
-        s -= abs(shoes.warmth - target) * W_SHOES_WARMTH
         if ((raining || snowing) && shoes.waterproof) s += BONUS_WATERPROOF_SHOES
         if (snowing && !shoes.waterproof) s -= PENALTY_SNOW_SHOES
         return s
@@ -195,20 +199,20 @@ data class Outfit(
     val coat: Clothing?,
     val bottom: Clothing,
     val shoes: Clothing,
-    val accessory: Clothing?,
+    val accessories: List<Clothing>,
     val explanation: String
 ) {
     val signature: String
         get() = listOf(top.id, layer?.id ?: "-", coat?.id ?: "-", bottom.id, shoes.id).joinToString("|")
 
-    fun slots(): List<Pair<String, Clothing>> = listOfNotNull(
-        "Haut" to top,
-        layer?.let { "Pull / veste" to it },
-        coat?.let { "Manteau" to it },
-        "Bas" to bottom,
-        "Chaussures" to shoes,
-        accessory?.let { "Accessoire" to it }
-    )
+    fun slots(): List<Pair<String, Clothing>> =
+        listOfNotNull(
+            "Haut" to top,
+            layer?.let { "Pull / veste" to it },
+            coat?.let { "Manteau" to it },
+            "Bas" to bottom,
+            "Chaussures" to shoes
+        ) + accessories.map { (it.accessoryType?.label ?: "Accessoire") to it }
 }
 
 sealed class OutfitResult {
@@ -298,17 +302,38 @@ object OutfitEngine {
             ?: return OutfitResult.Missing("Impossible de composer une tenue.")
 
         val base = listOfNotNull(best.top, best.layer, best.coat, best.bottom, best.shoes)
-        val accessory = if (temp < Rules.ACCESSORY_BELOW) {
-            pool.filter { it.category == Category.ACCESSOIRE && it.warmth >= 2 }
-                .maxByOrNull { acc ->
-                    Rules.colorScore((base + acc).map { infos.getValue(it.id) }) + Random.nextDouble()
-                }
-        } else null
 
-        val all = if (accessory != null) base + accessory else base
-        val explanation = explain(weather, temp, best, all.map { infos.getValue(it.id) })
+        // Accessoires : pris dans toute la garde-robe (hors "au sale"), sans filtre de style.
+        val accPool = wardrobe.filter { !it.dirty && it.category == Category.ACCESSOIRE }
+        val sunny = weather.code <= 2 && !wet
+        val accessories = mutableListOf<Clothing>()
+        fun pick(options: List<Clothing>): Clothing? = options.maxByOrNull { acc ->
+            Rules.colorScore((base + accessories + acc).map { Rules.colorInfo(it.colorArgb) }) +
+                (if (acc.favorite) Rules.BONUS_FAVORITE else 0.0) + Random.nextDouble()
+        }
+        if (temp < Rules.BONNET_BELOW) {
+            pick(accPool.filter { it.accessoryType == AccessoryType.BONNET })?.let { accessories.add(it) }
+        }
+        if (temp < Rules.ECHARPE_BELOW) {
+            // les anciens accessoires sans type comptent comme des écharpes
+            pick(
+                accPool.filter {
+                    it.accessoryType == AccessoryType.ECHARPE ||
+                        (it.accessoryType == null && it.warmth >= 2)
+                }
+            )?.let { accessories.add(it) }
+        }
+        if (temp >= Rules.CASQUETTE_FROM && sunny) {
+            pick(accPool.filter { it.accessoryType == AccessoryType.CASQUETTE })?.let { accessories.add(it) }
+        }
+        if (Rules.SACOCHE_ALWAYS) {
+            pick(accPool.filter { it.accessoryType == AccessoryType.SACOCHE })?.let { accessories.add(it) }
+        }
+
+        val all = base + accessories
+        val explanation = explain(weather, temp, best, all.map { Rules.colorInfo(it.colorArgb) })
         return OutfitResult.Ok(
-            Outfit(best.top, best.layer, best.coat, best.bottom, best.shoes, accessory, explanation)
+            Outfit(best.top, best.layer, best.coat, best.bottom, best.shoes, accessories, explanation)
         )
     }
 

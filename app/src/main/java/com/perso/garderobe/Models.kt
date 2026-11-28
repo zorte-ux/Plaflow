@@ -22,6 +22,14 @@ enum class Style(val label: String) {
     SOIREE("Soirée")
 }
 
+/** Type d'accessoire (catégorie « Accessoire »). */
+enum class AccessoryType(val label: String, val emoji: String) {
+    BONNET("Bonnet", "🧶"),
+    ECHARPE("Écharpe", "🧣"),
+    CASQUETTE("Casquette", "🧢"),
+    SACOCHE("Sacoche", "👜")
+}
+
 /**
  * Un vêtement de la garde-robe. warmth : 1 (très léger) à 5 (très chaud).
  * favorite = coup de cœur, dirty = au sale (exclu des suggestions),
@@ -41,8 +49,15 @@ data class Clothing(
     val dirty: Boolean = false,
     val wornCount: Int = 0,
     val lastWorn: Long = 0L,
-    val photoRev: Int = 0
+    val photoRev: Int = 0,
+    val accessoryType: AccessoryType? = null
 ) {
+    /** Les chaussures, casquettes et sacoches n'ont pas de notion de chaleur. */
+    val hasWarmth: Boolean
+        get() = !(category == Category.CHAUSSURES ||
+            (category == Category.ACCESSOIRE &&
+                (accessoryType == AccessoryType.CASQUETTE || accessoryType == AccessoryType.SACOCHE)))
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)
@@ -58,6 +73,7 @@ data class Clothing(
         put("wornCount", wornCount)
         put("lastWorn", lastWorn)
         put("photoRev", photoRev)
+        accessoryType?.let { put("accessoryType", it.name) }
     }
 
     companion object {
@@ -77,7 +93,8 @@ data class Clothing(
             dirty = o.optBoolean("dirty", false),
             wornCount = o.optInt("wornCount", 0),
             lastWorn = o.optLong("lastWorn", 0L),
-            photoRev = o.optInt("photoRev", 0)
+            photoRev = o.optInt("photoRev", 0),
+            accessoryType = runCatching { AccessoryType.valueOf(o.getString("accessoryType")) }.getOrNull()
         )
     }
 }

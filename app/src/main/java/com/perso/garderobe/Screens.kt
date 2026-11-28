@@ -142,11 +142,14 @@ fun greeting(): String {
 }
 
 fun sampleClothes(): List<Clothing> {
-    fun c(n: String, cat: Category, col: String, size: String, w: Int, wp: Boolean, st: Style): Clothing {
+    fun c(
+        n: String, cat: Category, col: String, size: String, w: Int, wp: Boolean, st: Style,
+        acc: AccessoryType? = null
+    ): Clothing {
         val argb = PALETTE.first { it.first == col }.second
         return Clothing(
             name = n, category = cat, colorName = col, colorArgb = argb, size = size,
-            warmth = w, waterproof = wp, style = st
+            warmth = w, waterproof = wp, style = st, accessoryType = acc
         )
     }
     return listOf(
@@ -164,7 +167,10 @@ fun sampleClothes(): List<Clothing> {
         c("Short kaki", Category.BAS, "Kaki", "40", 1, false, Style.DECONTRACTE),
         c("Baskets blanches", Category.CHAUSSURES, "Blanc", "42", 1, false, Style.DECONTRACTE),
         c("Bottines noires imperméables", Category.CHAUSSURES, "Noir", "42", 3, true, Style.DECONTRACTE),
-        c("Écharpe grise", Category.ACCESSOIRE, "Gris", "-", 3, false, Style.DECONTRACTE)
+        c("Écharpe grise", Category.ACCESSOIRE, "Gris", "-", 3, false, Style.DECONTRACTE, AccessoryType.ECHARPE),
+        c("Bonnet noir", Category.ACCESSOIRE, "Noir", "-", 3, false, Style.DECONTRACTE, AccessoryType.BONNET),
+        c("Casquette beige", Category.ACCESSOIRE, "Beige", "-", 1, false, Style.DECONTRACTE, AccessoryType.CASQUETTE),
+        c("Sacoche marron", Category.ACCESSOIRE, "Marron", "-", 1, false, Style.DECONTRACTE, AccessoryType.SACOCHE)
     )
 }
 
@@ -204,7 +210,10 @@ fun ColorDot(argb: Int, size: Dp = 28.dp, selected: Boolean = false) {
 
 /** Vignette d'un vêtement : sa photo si elle existe, sinon un carré de sa couleur avec une icône. */
 @Composable
-fun ItemThumb(id: String, photoRev: Int, argb: Int, category: Category, size: Dp) {
+fun ItemThumb(
+    id: String, photoRev: Int, argb: Int, category: Category, size: Dp,
+    accessoryType: AccessoryType? = null
+) {
     val ctx = LocalContext.current
     val bmp = remember(id, photoRev) { if (photoRev > 0) PhotoStore.load(ctx, id) else null }
     val shape = RoundedCornerShape(size / 4)
@@ -224,7 +233,7 @@ fun ItemThumb(id: String, photoRev: Int, argb: Int, category: Category, size: Dp
                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), shape),
             contentAlignment = Alignment.Center
         ) {
-            Text(categoryEmoji(category), fontSize = (size.value * 0.45f).sp)
+            Text(accessoryType?.emoji ?: categoryEmoji(category), fontSize = (size.value * 0.45f).sp)
         }
     }
 }
@@ -431,15 +440,16 @@ fun WeatherHero(app: AppState, onRefresh: () -> Unit) {
 fun OutfitCard(o: Outfit) {
     AppCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            o.slots().forEach { (label, item) ->
+            OutfitFigure(o)
+            o.slots().forEachIndexed { index, (label, item) ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    ItemThumb(item.id, item.photoRev, item.colorArgb, item.category, 64.dp)
+                    ItemThumb(item.id, item.photoRev, item.colorArgb, item.category, 64.dp, item.accessoryType)
                     Column(Modifier.weight(1f)) {
                         Text(
-                            label.uppercase(),
+                            "${index + 1} · ${label.uppercase()}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -449,7 +459,7 @@ fun OutfitCard(o: Outfit) {
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            "${item.colorName} · chaleur ${item.warmth}/5" +
+                            (if (item.hasWarmth) "${item.colorName} · chaleur ${item.warmth}/5" else item.colorName) +
                                 if (item.waterproof) " · 💧" else "",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -565,7 +575,7 @@ fun WardrobeScreen(app: AppState) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                ItemThumb(c.id, c.photoRev, c.colorArgb, c.category, 68.dp)
+                                ItemThumb(c.id, c.photoRev, c.colorArgb, c.category, 68.dp, c.accessoryType)
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         c.name,
@@ -575,12 +585,13 @@ fun WardrobeScreen(app: AppState) {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        "${c.category.label} · ${c.colorName} · ${c.size}",
+                                        "${c.accessoryType?.label ?: c.category.label} · ${c.colorName} · ${c.size}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        "${warmthDots(c.warmth)} · ${c.style.label}" +
+                                        (if (c.hasWarmth) "${warmthDots(c.warmth)} · " else "") +
+                                            c.style.label +
                                             if (c.waterproof) " · 💧" else "",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -654,6 +665,7 @@ fun ClothingForm(
     var warmth by remember { mutableIntStateOf(initial?.warmth ?: 2) }
     var waterproof by remember { mutableStateOf(initial?.waterproof ?: false) }
     var style by remember { mutableStateOf(initial?.style ?: Style.DECONTRACTE) }
+    var accType by remember { mutableStateOf(initial?.accessoryType ?: AccessoryType.ECHARPE) }
     var favorite by remember { mutableStateOf(initial?.favorite ?: false) }
     var dirty by remember { mutableStateOf(initial?.dirty ?: false) }
     var photoRev by remember { mutableIntStateOf(baseRev) }
@@ -663,6 +675,13 @@ fun ClothingForm(
             photoRev = max(photoRev, baseRev) + 1
         }
     }
+
+    // Pas de chaleur pour les chaussures, les casquettes et les sacoches.
+    val usesWarmth = !(
+        category == Category.CHAUSSURES ||
+            (category == Category.ACCESSOIRE &&
+                (accType == AccessoryType.SACOCHE || accType == AccessoryType.CASQUETTE))
+        )
 
     val cancel = {
         if (initial == null && photoRev > 0) PhotoStore.delete(ctx, itemId)
@@ -680,7 +699,10 @@ fun ClothingForm(
         )
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            ItemThumb(itemId, photoRev, colorArgb, category, 96.dp)
+            ItemThumb(
+                itemId, photoRev, colorArgb, category, 96.dp,
+                if (category == Category.ACCESSOIRE) accType else null
+            )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Button(
                     onClick = {
@@ -704,6 +726,18 @@ fun ClothingForm(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Category.entries.forEach { c ->
                 FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.label) })
+            }
+        }
+        if (category == Category.ACCESSOIRE) {
+            SectionTitle("Type d'accessoire")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AccessoryType.entries.forEach { t ->
+                    FilterChip(
+                        selected = accType == t,
+                        onClick = { accType = t },
+                        label = { Text("${t.emoji} ${t.label}") }
+                    )
+                }
             }
         }
 
@@ -755,12 +789,14 @@ fun ClothingForm(
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
 
-        SectionTitle("Chaleur : $warmth/5 (${warmthLabel(warmth)})")
-        Slider(
-            value = warmth.toFloat(),
-            onValueChange = { warmth = it.roundToInt() },
-            valueRange = 1f..5f, steps = 3
-        )
+        if (usesWarmth) {
+            SectionTitle("Chaleur : $warmth/5 (${warmthLabel(warmth)})")
+            Slider(
+                value = warmth.toFloat(),
+                onValueChange = { warmth = it.roundToInt() },
+                valueRange = 1f..5f, steps = 3
+            )
+        }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(checked = waterproof, onCheckedChange = { waterproof = it })
@@ -802,14 +838,15 @@ fun ClothingForm(
                             colorName = colorName.trim(),
                             colorArgb = colorArgb,
                             size = size.trim(),
-                            warmth = warmth,
+                            warmth = if (usesWarmth) warmth else 2,
                             waterproof = waterproof,
                             style = style,
                             favorite = favorite,
                             dirty = dirty,
                             wornCount = initial?.wornCount ?: 0,
                             lastWorn = initial?.lastWorn ?: 0L,
-                            photoRev = photoRev
+                            photoRev = photoRev,
+                            accessoryType = if (category == Category.ACCESSOIRE) accType else null
                         )
                     )
                 },
