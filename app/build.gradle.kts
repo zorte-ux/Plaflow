@@ -12,8 +12,13 @@ android {
         applicationId = "com.perso.garderobe"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        // Numéro de build : donné par GitHub à chaque compilation (voir .github/workflows/build.yml).
+        // Dépôt des mises à jour : aussi donné par GitHub (sinon valeur par défaut ci-dessous).
+        val buildNumber = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 3
+        val updateRepo = (project.findProperty("updateRepo") as String?) ?: "zorte-ux/Garderobe"
+        versionCode = buildNumber
+        versionName = "build $buildNumber"
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
     // Clé de debug fixe (app/debug.keystore) : toutes les compilations (PC, GitHub)
@@ -44,6 +49,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
