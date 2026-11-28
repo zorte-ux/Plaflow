@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,10 +23,26 @@ jobs:
         with:
           gradle-version: 8.9
 
+      - name: Numéro de build
+        id: v
+        run: echo "code=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+
       - name: Compile l'APK debug
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon -PversionCode=${{ steps.v.outputs.code }} -PupdateRepo=${{ github.repository }}
+
+      - name: Prépare l'APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk Garderobe.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: garde-robe-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: Garderobe.apk
+
+      - name: Publie la mise à jour (release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.code }}
+          name: Garde-robe build ${{ steps.v.outputs.code }}
+          body: ${{ github.event.head_commit.message }}
+          files: Garderobe.apk
+          make_latest: true
