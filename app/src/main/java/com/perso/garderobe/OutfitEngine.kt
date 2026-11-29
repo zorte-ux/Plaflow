@@ -101,8 +101,12 @@ object Rules {
     const val ECHARPE_BELOW = 8.0
     /** À partir de cette température (°C) et avec du soleil, on propose une casquette. */
     const val CASQUETTE_FROM = 22.0
-    /** Une sacoche est toujours proposée si tu en as une (mets false pour la désactiver). */
-    const val SACOCHE_ALWAYS = true
+    /** Sous cette température (°C), on propose des gants. */
+    const val GANTS_BELOW = 5.0
+    /** À partir de cette température (°C) et avec du soleil, on propose des lunettes. */
+    const val LUNETTES_FROM = 10.0
+    /** Sacoche, ceinture, montre, bracelet, collier : toujours proposés si tu en as (false = jamais). */
+    const val ACCESSORIES_ALWAYS = true
     /** Vent (km/h) à partir duquel on le mentionne. */
     const val WIND_MENTION = 30.0
 
@@ -205,15 +209,23 @@ data class Outfit(
     val signature: String
         get() = listOf(top.id, layer?.id ?: "-", coat?.id ?: "-", bottom.id, shoes.id).joinToString("|")
 
-    fun slots(): List<Pair<String, Clothing>> =
-        listOfNotNull(
-            "Haut" to top,
-            layer?.let { "Pull / veste" to it },
-            coat?.let { "Manteau" to it },
-            "Bas" to bottom,
-            "Chaussures" to shoes
-        ) + accessories.map { (it.accessoryType?.label ?: "Accessoire") to it }
+    /** Les pièces de la tenue, rangées de la tête aux pieds. [role] = rôle joué dans la tenue. */
+    fun slots(): List<Slot> {
+        val list = mutableListOf<Pair<Int, Slot>>()
+        list.add(roleOrder(Category.HAUT, null) to Slot("Haut", top, Category.HAUT))
+        layer?.let { list.add(roleOrder(Category.PULL, null) to Slot("Pull / veste", it, Category.PULL)) }
+        coat?.let { list.add(roleOrder(Category.MANTEAU, null) to Slot("Manteau", it, Category.MANTEAU)) }
+        list.add(roleOrder(Category.BAS, null) to Slot("Bas", bottom, Category.BAS))
+        list.add(roleOrder(Category.CHAUSSURES, null) to Slot("Chaussures", shoes, Category.CHAUSSURES))
+        accessories.forEach {
+            list.add(accessoryOrder(it.accessoryType) to Slot(it.accessoryType?.label ?: "Accessoire", it, Category.ACCESSOIRE))
+        }
+        return list.sortedBy { it.first }.map { it.second }
+    }
 }
+
+/** Une pièce de la tenue : son libellé, le vêtement et le rôle qu'il joue. */
+data class Slot(val label: String, val item: Clothing, val role: Category)
 
 sealed class OutfitResult {
     data class Ok(val outfit: Outfit) : OutfitResult()
@@ -251,34 +263,39 @@ object OutfitEngine {
             if (wardrobe.any { it.dirty }) append(" (vêtements au sale exclus)")
         }
 
-        val tops = pool.filter { it.category == Category.HAUT }
-        val bottoms = pool.filter { it.category == Category.BAS }
-        val shoes = pool.filter { it.category == Category.CHAUSSURES }
+        val tops = pool.filter { it.hasCategory(Category.HAUT) }
+        val bottoms = pool.filter { it.hasCategory(Category.BAS) }
+        val shoes = pool.filter { it.hasCategory(Category.CHAUSSURES) }
         if (tops.isEmpty()) return OutfitResult.Missing("Aucun haut disponible$context. Ajoute-en dans ta garde-robe.")
         if (bottoms.isEmpty()) return OutfitResult.Missing("Aucun bas disponible$context. Ajoute-en dans ta garde-robe.")
         if (shoes.isEmpty()) return OutfitResult.Missing("Aucune paire de chaussures disponible$context.")
 
-        val layers: List<Clothing?> = listOf<Clothing?>(null) + pool.filter { it.category == Category.PULL }
-        val coats: List<Clothing?> = listOf<Clothing?>(null) + pool.filter { it.category == Category.MANTEAU }
+        val layers: List<Clothing?> = listOf<Clothing?>(null) + pool.filter { it.hasCategory(Category.PULL) }
+        val coats: List<Clothing?> = listOf<Clothing?>(null) + pool.filter { it.hasCategory(Category.MANTEAU) }
 
         val temp = Rules.effectiveTemperature(weather)
         val raining = weather.isRaining
         val snowing = weather.isSnowing
         val wet = raining || snowing
-        val infos = pool.associate { it.id to Rules.colorInfo(it.colorArgb) }
+        // toutes les couleurs de chaque vêtement comptent (ex : un t-shirt rayé blanc + marine)
+        val infos = pool.associate { p -> p.id to p.colors.map { Rules.colorInfo(it.argb) } }
         val itemScores = pool.associate { it.id to Rules.itemScore(it, today) }
 
         fun search(ignoreExclude: Boolean): Candidate? {
             var best: Candidate? = null
             var bestScore = Double.NEGATIVE_INFINITY
             for (top in tops) for (layer in layers) for (coat in coats) {
+                if (layer != null && layer.id == top.id) continue
+                if (coat != null && (coat.id == top.id || coat.id == layer?.id)) continue
                 val upper = Rules.upperScore(temp, wet, top, layer, coat) +
                     itemScores.getValue(top.id) +
                     (layer?.let { itemScores.getValue(it.id) } ?: 0.0) +
                     (coat?.let { itemScores.getValue(it.id) } ?: 0.0)
                 for (bottom in bottoms) for (shoe in shoes) {
+                    if (bottom.id == layer?.id || bottom.id == coat?.id) continue
+                    if (shoe.id == top.id || shoe.id == bottom.id || shoe.id == layer?.id || shoe.id == coat?.id) continue
                     val colors = Rules.colorScore(
-                        listOfNotNull(top, layer, coat, bottom, shoe).map { infos.getValue(it.id) }
+                        listOfNotNull(top, layer, coat, bottom, shoe).flatMap { infos.getValue(it.id) }
                     )
                     val score = upper +
                         Rules.lowerScore(temp, raining, snowing, bottom, shoe) +
@@ -304,34 +321,36 @@ object OutfitEngine {
         val base = listOfNotNull(best.top, best.layer, best.coat, best.bottom, best.shoes)
 
         // Accessoires : pris dans toute la garde-robe (hors "au sale"), sans filtre de style.
-        val accPool = wardrobe.filter { !it.dirty && it.category == Category.ACCESSOIRE }
+        val baseIds = base.map { it.id }.toSet()
+        val accPool = wardrobe.filter { !it.dirty && it.hasCategory(Category.ACCESSOIRE) && it.id !in baseIds }
         val sunny = weather.code <= 2 && !wet
         val accessories = mutableListOf<Clothing>()
-        fun pick(options: List<Clothing>): Clothing? = options.maxByOrNull { acc ->
-            Rules.colorScore((base + accessories + acc).map { Rules.colorInfo(it.colorArgb) }) +
-                (if (acc.favorite) Rules.BONUS_FAVORITE else 0.0) + Random.nextDouble()
+        fun colorsOf(list: List<Clothing>) = list.flatMap { c -> c.colors.map { Rules.colorInfo(it.argb) } }
+        fun add(type: AccessoryType, legacyScarf: Boolean = false) {
+            val options = accPool.filter {
+                it.accessoryType == type || (legacyScarf && it.accessoryType == null && it.warmth >= 2)
+            }
+            val choice = options.maxByOrNull { acc ->
+                Rules.colorScore(colorsOf(base + accessories + acc)) +
+                    (if (acc.favorite) Rules.BONUS_FAVORITE else 0.0) + Random.nextDouble()
+            }
+            if (choice != null) accessories.add(choice)
         }
-        if (temp < Rules.BONNET_BELOW) {
-            pick(accPool.filter { it.accessoryType == AccessoryType.BONNET })?.let { accessories.add(it) }
-        }
-        if (temp < Rules.ECHARPE_BELOW) {
-            // les anciens accessoires sans type comptent comme des écharpes
-            pick(
-                accPool.filter {
-                    it.accessoryType == AccessoryType.ECHARPE ||
-                        (it.accessoryType == null && it.warmth >= 2)
-                }
-            )?.let { accessories.add(it) }
-        }
-        if (temp >= Rules.CASQUETTE_FROM && sunny) {
-            pick(accPool.filter { it.accessoryType == AccessoryType.CASQUETTE })?.let { accessories.add(it) }
-        }
-        if (Rules.SACOCHE_ALWAYS) {
-            pick(accPool.filter { it.accessoryType == AccessoryType.SACOCHE })?.let { accessories.add(it) }
+        if (temp < Rules.BONNET_BELOW) add(AccessoryType.BONNET)
+        // les anciens accessoires sans type comptent comme des écharpes
+        if (temp < Rules.ECHARPE_BELOW) add(AccessoryType.ECHARPE, legacyScarf = true)
+        if (temp < Rules.GANTS_BELOW) add(AccessoryType.GANTS)
+        if (temp >= Rules.CASQUETTE_FROM && sunny) add(AccessoryType.CASQUETTE)
+        if (temp >= Rules.LUNETTES_FROM && sunny) add(AccessoryType.LUNETTES)
+        if (style == Style.TRAVAIL || style == Style.SOIREE) add(AccessoryType.CRAVATE)
+        if (Rules.ACCESSORIES_ALWAYS) {
+            listOf(
+                AccessoryType.SACOCHE, AccessoryType.CEINTURE, AccessoryType.MONTRE,
+                AccessoryType.BRACELET, AccessoryType.COLLIER
+            ).forEach { add(it) }
         }
 
-        val all = base + accessories
-        val explanation = explain(weather, temp, best, all.map { Rules.colorInfo(it.colorArgb) })
+        val explanation = explain(weather, temp, best, colorsOf(base + accessories))
         return OutfitResult.Ok(
             Outfit(best.top, best.layer, best.coat, best.bottom, best.shoes, accessories, explanation)
         )

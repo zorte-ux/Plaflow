@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -379,7 +380,7 @@ fun WeatherHero(app: AppState, onRefresh: () -> Unit) {
         w != null && w.isSnowing -> listOf(Color(0xFF4A6FA5), Color(0xFF9DB7D5))
         w != null && w.isRaining -> listOf(Color(0xFF334155), Color(0xFF64748B))
         w != null && w.code <= 1 -> listOf(Color(0xFFF97316), Color(0xFFFBBF24))
-        else -> listOf(Color(0xFF4F46E5), Color(0xFF7C83FF))
+        else -> usableAccent(app.accent).let { a -> listOf(a, lerp(a, Color.White, 0.3f)) }
     }
     Box(
         Modifier
@@ -459,7 +460,7 @@ fun OutfitCard(o: Outfit) {
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            (if (item.hasWarmth) "${item.colorName} · chaleur ${item.warmth}/5" else item.colorName) +
+                            (if (item.hasWarmth) "${item.colorLabel} · chaleur ${item.warmth}/5" else item.colorLabel) +
                                 if (item.waterproof) " · 💧" else "",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -492,6 +493,7 @@ fun WardrobeScreen(app: AppState) {
     var creating by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf<Category?>(null) }
     var query by remember { mutableStateOf("") }
+    var sortMode by remember { mutableIntStateOf(0) } // 0 = tête → pieds, 1 = A → Z, 2 = plus portés
     var toDelete by remember { mutableStateOf<Clothing?>(null) }
 
     if (creating || editing != null) {
@@ -504,12 +506,18 @@ fun WardrobeScreen(app: AppState) {
     } else {
         val shown = app.clothes
             .filter { c ->
-                (filter == null || c.category == filter) &&
+                (filter == null || filter in c.categories) &&
                     (query.isBlank() ||
                         c.name.contains(query, ignoreCase = true) ||
-                        c.colorName.contains(query, ignoreCase = true))
+                        c.colors.any { it.name.contains(query, ignoreCase = true) })
             }
-            .sortedWith(compareBy<Clothing>({ it.category.ordinal }, { it.name.lowercase() }))
+            .let { list ->
+                when (sortMode) {
+                    1 -> list.sortedBy { it.name.lowercase() }
+                    2 -> list.sortedWith(compareByDescending<Clothing> { it.wornCount }.thenBy { it.name.lowercase() })
+                    else -> list.sortedWith(compareBy<Clothing>({ it.bodyOrder() }, { it.name.lowercase() }))
+                }
+            }
         val dirtyCount = app.clothes.count { it.dirty }
 
         Box(Modifier.fillMaxSize()) {
@@ -543,6 +551,14 @@ fun WardrobeScreen(app: AppState) {
                     }
                     items(Category.entries.toList()) { c ->
                         FilterChip(selected = filter == c, onClick = { filter = c }, label = { Text(c.label) })
+                    }
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(listOf(0 to "↕ Tête → pieds", 1 to "A → Z", 2 to "Plus portés")) { (m, label) ->
+                        FilterChip(selected = sortMode == m, onClick = { sortMode = m }, label = { Text(label) })
                     }
                 }
                 if (dirtyCount > 0) {
@@ -585,7 +601,7 @@ fun WardrobeScreen(app: AppState) {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        "${c.accessoryType?.label ?: c.category.label} · ${c.colorName} · ${c.size}",
+                                        "${c.categoryLabel} · ${c.colorLabel} · ${c.size}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -657,10 +673,13 @@ fun ClothingForm(
     val baseRev = initial?.photoRev ?: 0
 
     var name by remember { mutableStateOf(initial?.name ?: "") }
-    var category by remember { mutableStateOf(initial?.category ?: Category.HAUT) }
-    var colorArgb by remember { mutableIntStateOf(initial?.colorArgb ?: PALETTE[0].second) }
-    var colorName by remember { mutableStateOf(initial?.colorName ?: PALETTE[0].first) }
+    var cats by remember { mutableStateOf(initial?.categories ?: listOf(Category.HAUT)) }
+    var colors by remember {
+        mutableStateOf(initial?.colors ?: listOf(ColorSpot(PALETTE[0].first, PALETTE[0].second)))
+    }
     var custom by remember { mutableStateOf(false) }
+    var customName by remember { mutableStateOf("") }
+    var customArgb by remember { mutableIntStateOf(0xFF808080.toInt()) }
     var size by remember { mutableStateOf(initial?.size ?: "") }
     var warmth by remember { mutableIntStateOf(initial?.warmth ?: 2) }
     var waterproof by remember { mutableStateOf(initial?.waterproof ?: false) }
@@ -676,12 +695,13 @@ fun ClothingForm(
         }
     }
 
-    // Pas de chaleur pour les chaussures, les casquettes et les sacoches.
-    val usesWarmth = !(
-        category == Category.CHAUSSURES ||
-            (category == Category.ACCESSOIRE &&
-                (accType == AccessoryType.SACOCHE || accType == AccessoryType.CASQUETTE))
-        )
+    val category = cats.first()
+    val colorArgb = colors.first().argb
+    // Pas de chaleur pour les chaussures ni pour les accessoires sans rapport avec le froid.
+    val usesWarmth = cats.any {
+        it == Category.HAUT || it == Category.PULL || it == Category.BAS || it == Category.MANTEAU
+    } || (Category.ACCESSOIRE in cats &&
+        (accType == AccessoryType.BONNET || accType == AccessoryType.ECHARPE || accType == AccessoryType.GANTS))
 
     val cancel = {
         if (initial == null && photoRev > 0) PhotoStore.delete(ctx, itemId)
@@ -722,13 +742,26 @@ fun ClothingForm(
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
 
-        SectionTitle("Catégorie")
+        SectionTitle("Catégories")
+        Text(
+            "Tu peux en choisir plusieurs (ex : un sweat = Haut + Pull / veste).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Category.entries.forEach { c ->
-                FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.label) })
+                FilterChip(
+                    selected = c in cats,
+                    onClick = {
+                        cats = if (c in cats) {
+                            if (cats.size > 1) cats - c else cats
+                        } else cats + c
+                    },
+                    label = { Text(c.label) }
+                )
             }
         }
-        if (category == Category.ACCESSOIRE) {
+        if (Category.ACCESSOIRE in cats) {
             SectionTitle("Type d'accessoire")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AccessoryType.entries.forEach { t ->
@@ -741,47 +774,77 @@ fun ClothingForm(
             }
         }
 
-        SectionTitle("Couleur")
+        SectionTitle("Couleurs")
+        Text(
+            "Touche pour ajouter ou retirer. La 1re est la couleur principale ; les autres font des rayures sur le dessin.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             PALETTE.forEach { (n, argb) ->
-                Box(Modifier.clickable { colorArgb = argb; colorName = n; custom = false }) {
-                    ColorDot(argb, 40.dp, selected = !custom && colorArgb == argb)
+                val on = colors.any { it.argb == argb }
+                Box(
+                    Modifier.clickable {
+                        colors = if (on) {
+                            if (colors.size > 1) colors.filterNot { it.argb == argb } else colors
+                        } else colors + ColorSpot(n, argb)
+                    }
+                ) {
+                    ColorDot(argb, 40.dp, selected = on)
                 }
             }
         }
-        FilterChip(selected = custom, onClick = { custom = !custom }, label = { Text("Couleur personnalisée") })
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            colors.forEachIndexed { i, c ->
+                FilterChip(
+                    selected = true,
+                    onClick = { if (colors.size > 1) colors = colors.filterIndexed { j, _ -> j != i } },
+                    leadingIcon = { ColorDot(c.argb, 18.dp) },
+                    label = { Text((if (i == 0) "★ " else "") + c.name + "  ✕") }
+                )
+            }
+        }
+        FilterChip(selected = custom, onClick = { custom = !custom }, label = { Text("＋ Couleur personnalisée") })
         if (custom) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ColorDot(colorArgb, 40.dp)
+                ColorDot(customArgb, 40.dp)
                 Text("Règle les curseurs")
             }
             Text("Rouge")
             Slider(
-                value = AColor.red(colorArgb).toFloat(),
-                onValueChange = { colorArgb = AColor.rgb(it.roundToInt(), AColor.green(colorArgb), AColor.blue(colorArgb)) },
+                value = AColor.red(customArgb).toFloat(),
+                onValueChange = { customArgb = AColor.rgb(it.roundToInt(), AColor.green(customArgb), AColor.blue(customArgb)) },
                 valueRange = 0f..255f
             )
             Text("Vert")
             Slider(
-                value = AColor.green(colorArgb).toFloat(),
-                onValueChange = { colorArgb = AColor.rgb(AColor.red(colorArgb), it.roundToInt(), AColor.blue(colorArgb)) },
+                value = AColor.green(customArgb).toFloat(),
+                onValueChange = { customArgb = AColor.rgb(AColor.red(customArgb), it.roundToInt(), AColor.blue(customArgb)) },
                 valueRange = 0f..255f
             )
             Text("Bleu")
             Slider(
-                value = AColor.blue(colorArgb).toFloat(),
-                onValueChange = { colorArgb = AColor.rgb(AColor.red(colorArgb), AColor.green(colorArgb), it.roundToInt()) },
+                value = AColor.blue(customArgb).toFloat(),
+                onValueChange = { customArgb = AColor.rgb(AColor.red(customArgb), AColor.green(customArgb), it.roundToInt()) },
                 valueRange = 0f..255f
             )
+            OutlinedTextField(
+                value = customName, onValueChange = { customName = it },
+                label = { Text("Nom de la couleur") },
+                singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+            Button(onClick = {
+                colors = colors + ColorSpot(customName.trim().ifBlank { "Perso" }, customArgb)
+                custom = false
+                customName = ""
+            }) { Text("Ajouter cette couleur") }
         }
-        OutlinedTextField(
-            value = colorName, onValueChange = { colorName = it },
-            label = { Text("Nom de la couleur") },
-            singleLine = true, modifier = Modifier.fillMaxWidth()
-        )
 
         OutlinedTextField(
             value = size, onValueChange = { size = it },
@@ -834,9 +897,11 @@ fun ClothingForm(
                         Clothing(
                             id = itemId,
                             name = name.trim(),
-                            category = category,
-                            colorName = colorName.trim(),
-                            colorArgb = colorArgb,
+                            category = cats.first(),
+                            extraCategories = cats.drop(1),
+                            colorName = colors.first().name.trim(),
+                            colorArgb = colors.first().argb,
+                            extraColors = colors.drop(1),
                             size = size.trim(),
                             warmth = if (usesWarmth) warmth else 2,
                             waterproof = waterproof,
@@ -846,7 +911,7 @@ fun ClothingForm(
                             wornCount = initial?.wornCount ?: 0,
                             lastWorn = initial?.lastWorn ?: 0L,
                             photoRev = photoRev,
-                            accessoryType = if (category == Category.ACCESSOIRE) accType else null
+                            accessoryType = if (Category.ACCESSOIRE in cats) accType else null
                         )
                     )
                 },
@@ -903,20 +968,9 @@ fun SettingsScreen(app: AppState) {
     ) {
         Text("Réglages", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
 
-        AppCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle("🎨 Apparence")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0 to "Automatique", 1 to "Clair", 2 to "Sombre").forEach { (mode, label) ->
-                        FilterChip(
-                            selected = app.themeMode == mode,
-                            onClick = { app.setTheme(mode) },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-            }
-        }
+        BrandHeader(app)
+
+        ThemeSettingsCard(app)
 
         UpdateSettingsCard(app)
 

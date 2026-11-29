@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Text
@@ -35,6 +36,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -52,7 +56,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val app = remember { AppState(applicationContext) }
-            GarderobeTheme(app.themeMode) { Root(app) }
+            GarderobeTheme(app.themeMode, app.accent, app.amoled) { Root(app) }
         }
     }
 }
@@ -61,51 +65,71 @@ class MainActivity : ComponentActivity() {
 // Thème : palette indigo / turquoise, coins arrondis, clair / sombre / auto.
 // ---------------------------------------------------------------------------
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF4F46E5),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0E7FF),
-    onPrimaryContainer = Color(0xFF1E1B6B),
-    secondary = Color(0xFF0D9488),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCCFBF1),
-    onSecondaryContainer = Color(0xFF042F2E),
-    background = Color(0xFFF6F6FB),
-    onBackground = Color(0xFF16161D),
-    surface = Color.White,
-    onSurface = Color(0xFF16161D),
-    surfaceVariant = Color(0xFFEAEAF4),
-    onSurfaceVariant = Color(0xFF4A4A5A),
-    outline = Color(0xFFB7B7C9)
-)
-
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF9AA2FF),
-    onPrimary = Color(0xFF11124A),
-    primaryContainer = Color(0xFF2F2F7A),
-    onPrimaryContainer = Color(0xFFE0E7FF),
-    secondary = Color(0xFF5EEAD4),
-    onSecondary = Color(0xFF042F2E),
-    secondaryContainer = Color(0xFF134E4A),
-    onSecondaryContainer = Color(0xFFCCFBF1),
-    background = Color(0xFF0E0F1A),
-    onBackground = Color(0xFFEDEDF5),
-    surface = Color(0xFF1A1B2B),
-    onSurface = Color(0xFFEDEDF5),
-    surfaceVariant = Color(0xFF2A2B3F),
-    onSurfaceVariant = Color(0xFFC4C4D6),
-    outline = Color(0xFF6E6F86)
-)
-
 private val AppShapes = Shapes(
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(28.dp)
 )
 
-/** mode : 0 = automatique (suit le téléphone), 1 = clair, 2 = sombre. */
+/** Couleur d'accent utilisable : si elle est trop claire, on la fonce (texte blanc lisible). */
+fun usableAccent(argb: Int): Color {
+    val c = Color(argb)
+    return if (c.luminance() > 0.6f) lerp(c, Color.Black, 0.35f) else c
+}
+
+private fun shiftHue(c: Color, deg: Float): Color {
+    val hsv = FloatArray(3)
+    AColor.colorToHSV(c.toArgb(), hsv)
+    hsv[0] = (hsv[0] + deg) % 360f
+    return Color(AColor.HSVToColor(hsv))
+}
+
+private fun lightSchemeFor(a: Color): ColorScheme {
+    val sec = shiftHue(a, 40f)
+    return lightColorScheme(
+        primary = a,
+        onPrimary = if (a.luminance() > 0.5f) Color.Black else Color.White,
+        primaryContainer = lerp(a, Color.White, 0.85f),
+        onPrimaryContainer = lerp(a, Color.Black, 0.6f),
+        secondary = sec,
+        onSecondary = Color.White,
+        secondaryContainer = lerp(sec, Color.White, 0.85f),
+        onSecondaryContainer = lerp(sec, Color.Black, 0.6f),
+        background = lerp(Color.White, a, 0.04f),
+        onBackground = Color(0xFF16161D),
+        surface = Color.White,
+        onSurface = Color(0xFF16161D),
+        surfaceVariant = lerp(Color.White, a, 0.10f),
+        onSurfaceVariant = Color(0xFF4A4A5A),
+        outline = Color(0xFFB7B7C9)
+    )
+}
+
+private fun darkSchemeFor(a: Color, amoled: Boolean): ColorScheme {
+    val p = lerp(a, Color.White, 0.45f)
+    val sec = shiftHue(p, 40f)
+    return darkColorScheme(
+        primary = p,
+        onPrimary = Color(0xFF101018),
+        primaryContainer = lerp(a, Color.Black, 0.45f),
+        onPrimaryContainer = lerp(a, Color.White, 0.85f),
+        secondary = sec,
+        onSecondary = Color(0xFF101018),
+        secondaryContainer = lerp(sec, Color.Black, 0.6f),
+        onSecondaryContainer = lerp(sec, Color.White, 0.85f),
+        background = if (amoled) Color.Black else lerp(Color(0xFF0E0F14), a, 0.07f),
+        onBackground = Color(0xFFEDEDF5),
+        surface = if (amoled) Color(0xFF0C0C0F) else lerp(Color(0xFF181920), a, 0.08f),
+        onSurface = Color(0xFFEDEDF5),
+        surfaceVariant = lerp(Color(0xFF24252E), a, 0.12f),
+        onSurfaceVariant = Color(0xFFC4C4D6),
+        outline = Color(0xFF6E6F86)
+    )
+}
+
+/** mode : 0 = automatique (suit le téléphone), 1 = clair, 2 = sombre. accent : couleur principale (ARGB). */
 @Composable
-fun GarderobeTheme(mode: Int, content: @Composable () -> Unit) {
+fun GarderobeTheme(mode: Int, accent: Int, amoled: Boolean, content: @Composable () -> Unit) {
     val dark = when (mode) {
         1 -> false
         2 -> true
@@ -118,8 +142,9 @@ fun GarderobeTheme(mode: Int, content: @Composable () -> Unit) {
             navigationBarStyle = SystemBarStyle.auto(AColor.TRANSPARENT, AColor.TRANSPARENT) { dark }
         )
     }
+    val a = usableAccent(accent)
     MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
+        colorScheme = if (dark) darkSchemeFor(a, amoled) else lightSchemeFor(a),
         shapes = AppShapes,
         content = content
     )
@@ -144,6 +169,8 @@ class AppState(context: Context) {
     var styleFilter by mutableStateOf<Style?>(null)
     var result by mutableStateOf<OutfitResult?>(null)
     var themeMode by mutableIntStateOf(storage.loadTheme())
+    var accent by mutableIntStateOf(storage.loadAccent())
+    var amoled by mutableStateOf(storage.loadAmoled())
     var wornSignature by mutableStateOf<String?>(null)
     private val seen = mutableSetOf<String>()
 
@@ -182,7 +209,7 @@ class AppState(context: Context) {
         val info = update ?: return
         if (updateProgress != null) return
         if (!Updater.canInstall(appContext)) {
-            updateMessage = "Autorise d'abord l'installation depuis Garde-robe, puis reviens appuyer sur « Mettre à jour »."
+            updateMessage = "Autorise d'abord l'installation depuis Plaflow, puis reviens appuyer sur « Mettre à jour »."
             Updater.openInstallSettings(appContext)
             return
         }
@@ -210,6 +237,16 @@ class AppState(context: Context) {
     fun setTheme(mode: Int) {
         themeMode = mode
         storage.saveTheme(mode)
+    }
+
+    fun setAccent(argb: Int) {
+        accent = argb
+        storage.saveAccent(argb)
+    }
+
+    fun setAmoled(on: Boolean) {
+        amoled = on
+        storage.saveAmoled(on)
     }
 
     fun addOrUpdate(c: Clothing, clearResult: Boolean = true) {
@@ -245,7 +282,7 @@ class AppState(context: Context) {
     /** Enregistre que la tenue a été portée aujourd'hui (rotation + compteur). */
     fun wearToday(o: Outfit) {
         val today = LocalDate.now().toEpochDay()
-        val ids = o.slots().map { it.second.id }.toSet()
+        val ids = o.slots().map { it.item.id }.toSet()
         for (i in clothes.indices) {
             val c = clothes[i]
             if (c.id in ids) clothes[i] = c.copy(wornCount = c.wornCount + 1, lastWorn = today)

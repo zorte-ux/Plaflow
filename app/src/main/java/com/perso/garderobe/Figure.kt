@@ -17,11 +17,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
@@ -40,17 +43,24 @@ private const val FIG_W = 200f
 private const val FIG_H = 460f
 private const val FIG_HEIGHT_DP = 400f
 
-/** Emplacement (repère virtuel) de la pastille numérotée de chaque vêtement. */
-private fun badgeSpot(c: Clothing): Offset = when (c.category) {
-    Category.HAUT -> Offset(100f, 112f)
-    Category.PULL -> Offset(76f, 160f)
-    Category.MANTEAU -> Offset(76f, 215f)
+/** Emplacement (repère virtuel) de la pastille numérotée de chaque pièce. */
+private fun badgeSpot(role: Category, type: AccessoryType?): Offset = when (role) {
+    Category.HAUT -> Offset(100f, 132f)
+    Category.PULL -> Offset(76f, 170f)
+    Category.MANTEAU -> Offset(76f, 225f)
     Category.BAS -> Offset(81f, 320f)
     Category.CHAUSSURES -> Offset(150f, 426f)
-    Category.ACCESSOIRE -> when (c.accessoryType) {
+    Category.ACCESSOIRE -> when (type) {
         AccessoryType.BONNET -> Offset(142f, 20f)
-        AccessoryType.CASQUETTE -> Offset(152f, 50f)
-        AccessoryType.SACOCHE -> Offset(170f, 214f)
+        AccessoryType.CASQUETTE -> Offset(152f, 48f)
+        AccessoryType.LUNETTES -> Offset(56f, 48f)
+        AccessoryType.COLLIER -> Offset(124f, 100f)
+        AccessoryType.CRAVATE -> Offset(128f, 160f)
+        AccessoryType.MONTRE -> Offset(24f, 226f)
+        AccessoryType.BRACELET -> Offset(178f, 222f)
+        AccessoryType.GANTS -> Offset(178f, 256f)
+        AccessoryType.SACOCHE -> Offset(172f, 214f)
+        AccessoryType.CEINTURE -> Offset(100f, 208f)
         else -> Offset(62f, 78f) // écharpe (ou ancien accessoire sans type)
     }
 }
@@ -84,8 +94,8 @@ fun OutfitFigure(o: Outfit, modifier: Modifier = Modifier) {
                 val k = size.width / FIG_W
                 scale(k, pivot = Offset.Zero) { drawFigure(o, outline) }
             }
-            o.slots().forEachIndexed { index, (_, item) ->
-                val p = badgeSpot(item)
+            o.slots().forEachIndexed { index, (_, item, role) ->
+                val p = badgeSpot(role, item.accessoryType)
                 Box(
                     Modifier
                         .offset(x = (p.x * s).dp - 10.dp, y = (p.y * s).dp - 10.dp)
@@ -110,27 +120,44 @@ private fun DrawScope.drawFigure(o: Outfit, outline: Color) {
     val skin = Color(0xFFF2CDA9)
     val dark = Color(0xFF222222)
 
-    fun col(c: Clothing) = Color(c.colorArgb)
+    fun cols(c: Clothing): List<Color> = c.colors.map { Color(it.argb) }
+    fun col(c: Clothing): Color = Color(c.colors.first().argb)
 
-    fun rr(c: Color, x: Float, y: Float, w: Float, h: Float, r: Float) {
-        drawRoundRect(c, Offset(x, y), Size(w, h), CornerRadius(r, r))
+    /** Rectangle arrondi ; si plusieurs couleurs : rayures horizontales (1re couleur + les autres). */
+    fun fill(colors: List<Color>, x: Float, y: Float, w: Float, h: Float, r: Float, band: Float = 9f) {
+        drawRoundRect(colors[0], Offset(x, y), Size(w, h), CornerRadius(r, r))
+        if (colors.size > 1) {
+            val extras = colors.drop(1)
+            val path = Path().apply { addRoundRect(RoundRect(x, y, x + w, y + h, CornerRadius(r, r))) }
+            clipPath(path) {
+                var k = 1
+                while (y + k * band < y + h) {
+                    if (k % 2 == 1) drawRect(extras[(k / 2) % extras.size], Offset(x, y + k * band), Size(w, band))
+                    k++
+                }
+            }
+        }
         drawRoundRect(outline, Offset(x, y), Size(w, h), CornerRadius(r, r), style = Stroke(1.6f))
     }
 
+    fun rr(c: Color, x: Float, y: Float, w: Float, h: Float, r: Float) = fill(listOf(c), x, y, w, h, r)
+
     /** Un bras qui pend légèrement écarté du corps (side : -1 gauche, +1 droite). */
-    fun arm(c: Color, side: Int, width: Float, len: Float) {
+    fun arm(colors: List<Color>, side: Int, width: Float, len: Float) {
         val px = 100f + side * 34f
         rotate(-side * 7f, Offset(px, 94f)) {
-            rr(c, px - width / 2f, 90f, width, len, 10f)
+            fill(colors, px - width / 2f, 90f, width, len, 10f)
         }
     }
+
+    fun accessories(type: AccessoryType): List<Clothing> = o.accessories.filter { it.accessoryType == type }
 
     // ---- ombre au sol ----
     drawOval(Color.Black.copy(alpha = 0.12f), Offset(36f, 432f), Size(128f, 16f))
 
     // ---- corps (peau) : bras, jambes, cou, tête ----
-    arm(skin, -1, 20f, 150f)
-    arm(skin, 1, 20f, 150f)
+    arm(listOf(skin), -1, 20f, 150f)
+    arm(listOf(skin), 1, 20f, 150f)
     rr(skin, 69f, 232f, 24f, 190f, 10f)
     rr(skin, 107f, 232f, 24f, 190f, 10f)
     rr(skin, 91f, 58f, 18f, 34f, 6f)
@@ -141,46 +168,49 @@ private fun DrawScope.drawFigure(o: Outfit, outline: Color) {
     drawArc(dark, 25f, 130f, false, Offset(92f, 51f), Size(16f, 10f), style = Stroke(1.6f))
 
     // ---- bas (pantalon ou short) ----
-    val bas = col(o.bottom)
+    val basCols = cols(o.bottom)
     val legEnd = if (isShorts(o.bottom)) 312f else 418f
-    rr(bas, 64f, 232f, 34f, legEnd - 232f, 8f)
-    rr(bas, 102f, 232f, 34f, legEnd - 232f, 8f)
-    rr(bas, 64f, 198f, 72f, 56f, 10f)
+    fill(basCols, 64f, 232f, 34f, legEnd - 232f, 8f)
+    fill(basCols, 102f, 232f, 34f, legEnd - 232f, 8f)
+    fill(basCols, 64f, 198f, 72f, 56f, 10f)
 
     // ---- chaussures ----
-    val shoe = col(o.shoes)
-    val sole = lerp(shoe, Color.Black, 0.55f)
-    rr(shoe, 60f, 410f, 40f, 28f, 12f)
-    rr(shoe, 100f, 410f, 40f, 28f, 12f)
+    val shoeCols = cols(o.shoes)
+    val sole = lerp(shoeCols[0], Color.Black, 0.55f)
+    fill(shoeCols, 60f, 410f, 40f, 28f, 12f, band = 7f)
+    fill(shoeCols, 100f, 410f, 40f, 28f, 12f, band = 7f)
     rr(sole, 60f, 430f, 40f, 8f, 4f)
     rr(sole, 100f, 430f, 40f, 8f, 4f)
 
     // ---- haut ----
-    val top = col(o.top)
     val topSleeve = if (isShortSleeve(o.top)) 52f else 138f
-    arm(top, -1, 26f, topSleeve)
-    arm(top, 1, 26f, topSleeve)
-    rr(top, 64f, 84f, 72f, 134f, 16f)
+    arm(cols(o.top), -1, 26f, topSleeve)
+    arm(cols(o.top), 1, 26f, topSleeve)
+    fill(cols(o.top), 64f, 84f, 72f, 134f, 16f)
+
+    // ---- ceinture (cachée si on porte un pull ou un manteau par-dessus) ----
+    accessories(AccessoryType.CEINTURE).firstOrNull()?.let { b ->
+        rr(col(b), 64f, 204f, 72f, 8f, 2f)
+        rr(Color(0xFFD4AF37), 94f, 202f, 12f, 12f, 2f)
+    }
 
     // ---- pull / veste ----
     o.layer?.let { l ->
-        val c = col(l)
-        arm(c, -1, 30f, 146f)
-        arm(c, 1, 30f, 146f)
-        rr(c, 60f, 84f, 80f, 148f, 18f)
+        arm(cols(l), -1, 30f, 146f)
+        arm(cols(l), 1, 30f, 146f)
+        fill(cols(l), 60f, 84f, 80f, 148f, 18f)
     }
 
     // ---- manteau (ouvert au milieu, on voit ce qu'il y a dessous) ----
     o.coat?.let { m ->
-        val c = col(m)
-        arm(c, -1, 34f, 150f)
-        arm(c, 1, 34f, 150f)
-        rr(c, 55f, 82f, 90f, 186f, 20f)
+        arm(cols(m), -1, 34f, 150f)
+        arm(cols(m), 1, 34f, 150f)
+        fill(cols(m), 55f, 82f, 90f, 186f, 20f)
         val inner = o.layer ?: o.top
         val innerHem = if (o.layer != null) 232f else 218f
         drawRect(col(inner), Offset(94f, 90f), Size(12f, innerHem - 90f))
         if (innerHem < 268f) {
-            drawRect(bas, Offset(94f, innerHem), Size(12f, 268f - innerHem))
+            drawRect(basCols[0], Offset(94f, innerHem), Size(12f, 268f - innerHem))
         }
         drawLine(outline, Offset(94f, 90f), Offset(94f, 268f), 1.4f)
         drawLine(outline, Offset(106f, 90f), Offset(106f, 268f), 1.4f)
@@ -216,6 +246,44 @@ private fun DrawScope.drawFigure(o: Outfit, outline: Color) {
                 drawOval(outline, Offset(76f, 34f), Size(48f, 13f), style = Stroke(1.6f))
                 drawCircle(visor, 3f, Offset(100f, 10f))
             }
+            AccessoryType.LUNETTES -> {
+                drawCircle(c.copy(alpha = 0.35f), 6.5f, Offset(92f, 50f))
+                drawCircle(c.copy(alpha = 0.35f), 6.5f, Offset(108f, 50f))
+                drawCircle(c, 6.5f, Offset(92f, 50f), style = Stroke(2.2f))
+                drawCircle(c, 6.5f, Offset(108f, 50f), style = Stroke(2.2f))
+                drawLine(c, Offset(98.5f, 50f), Offset(101.5f, 50f), 2.2f)
+            }
+            AccessoryType.MONTRE -> rotate(7f, Offset(66f, 94f)) {
+                rr(c, 55f, 226f, 22f, 10f, 3f)
+                drawCircle(Color.White, 4.4f, Offset(66f, 231f))
+                drawCircle(outline, 4.4f, Offset(66f, 231f), style = Stroke(1.2f))
+            }
+            AccessoryType.BRACELET -> rotate(-7f, Offset(134f, 94f)) {
+                rr(c, 123f, 226f, 22f, 7f, 3f)
+            }
+            AccessoryType.GANTS -> {
+                rotate(7f, Offset(66f, 94f)) { rr(c, 55f, 224f, 22f, 24f, 9f) }
+                rotate(-7f, Offset(134f, 94f)) { rr(c, 123f, 224f, 22f, 24f, 9f) }
+            }
+            AccessoryType.COLLIER -> {
+                drawArc(c, 15f, 150f, false, Offset(87f, 80f), Size(26f, 28f), style = Stroke(2.4f))
+                drawCircle(c, 3.5f, Offset(100f, 108f))
+                drawCircle(outline, 3.5f, Offset(100f, 108f), style = Stroke(1.2f))
+            }
+            AccessoryType.CRAVATE -> {
+                rr(c, 95f, 86f, 10f, 9f, 3f)
+                val tie = Path().apply {
+                    moveTo(96f, 95f)
+                    lineTo(104f, 95f)
+                    lineTo(108f, 150f)
+                    lineTo(100f, 162f)
+                    lineTo(92f, 150f)
+                    close()
+                }
+                drawPath(tie, c)
+                drawPath(tie, outline, style = Stroke(1.4f))
+            }
+            AccessoryType.CEINTURE -> {} // déjà dessinée sous le pull / le manteau
             else -> { // écharpe (ou ancien accessoire sans type)
                 rr(c, 78f, 72f, 44f, 20f, 9f)
                 rr(c, 104f, 84f, 16f, 64f, 6f)

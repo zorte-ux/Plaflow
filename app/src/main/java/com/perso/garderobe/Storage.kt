@@ -40,6 +40,20 @@ class Storage(private val context: Context) {
         prefs.edit().putInt("theme", mode).apply()
     }
 
+    /** Couleur principale de l'appli (ARGB). Par défaut : indigo. */
+    fun loadAccent(): Int = prefs.getInt("accent", 0xFF4F46E5.toInt())
+
+    fun saveAccent(argb: Int) {
+        prefs.edit().putInt("accent", argb).apply()
+    }
+
+    /** Fond noir pur en mode sombre (écrans OLED). */
+    fun loadAmoled(): Boolean = prefs.getBoolean("amoled", false)
+
+    fun saveAmoled(on: Boolean) {
+        prefs.edit().putBoolean("amoled", on).apply()
+    }
+
     fun loadPlace(): Place? {
         val name = prefs.getString("place_name", null) ?: return null
         val lat = prefs.getString("place_lat", null)?.toDoubleOrNull() ?: return null
