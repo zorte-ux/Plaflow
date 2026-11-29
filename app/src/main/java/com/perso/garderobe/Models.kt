@@ -23,18 +23,18 @@ enum class Style(val label: String) {
 }
 
 /** Type d'accessoire (catégorie « Accessoire »), dans l'ordre d'affichage du formulaire. */
-enum class AccessoryType(val label: String, val emoji: String) {
-    BONNET("Bonnet", "🧶"),
-    CASQUETTE("Casquette", "🧢"),
-    LUNETTES("Lunettes", "🕶️"),
-    ECHARPE("Écharpe", "🧣"),
-    COLLIER("Collier", "📿"),
-    CRAVATE("Cravate", "👔"),
-    GANTS("Gants", "🧤"),
-    MONTRE("Montre", "⌚"),
-    BRACELET("Bracelet", "🔗"),
-    SACOCHE("Sacoche", "👜"),
-    CEINTURE("Ceinture", "➰")
+enum class AccessoryType(val label: String) {
+    BONNET("Bonnet"),
+    CASQUETTE("Casquette"),
+    LUNETTES("Lunettes"),
+    ECHARPE("Écharpe"),
+    COLLIER("Collier"),
+    CRAVATE("Cravate"),
+    GANTS("Gants"),
+    MONTRE("Montre"),
+    BRACELET("Bracelet"),
+    SACOCHE("Sacoche"),
+    CEINTURE("Ceinture")
 }
 
 /** Rang "tête → pieds" d'un accessoire (plus petit = plus haut sur le corps). */
@@ -89,8 +89,20 @@ data class Clothing(
     /** Autres catégories possibles (ex : un sweat = Haut + Pull / veste). */
     val extraCategories: List<Category> = emptyList(),
     /** Autres couleurs (la 1re couleur est colorName / colorArgb). */
-    val extraColors: List<ColorSpot> = emptyList()
+    val extraColors: List<ColorSpot> = emptyList(),
+    /** Autres styles possibles (ex : un blazer = Travail + Soirée). Le 1er style est [style]. */
+    val extraStyles: List<Style> = emptyList()
 ) {
+    /** Tous les styles, le principal en premier. */
+    val styles: List<Style>
+        get() = (listOf(style) + extraStyles).distinct()
+
+    fun hasStyle(s: Style): Boolean = s in styles
+
+    /** "Travail · Soirée" */
+    val styleLabel: String
+        get() = styles.joinToString(" · ") { it.label }
+
     /** Toutes les catégories, la principale en premier. */
     val categories: List<Category>
         get() = (listOf(category) + extraCategories).distinct()
@@ -141,6 +153,9 @@ data class Clothing(
         if (extraCategories.isNotEmpty()) {
             put("extraCategories", JSONArray().apply { extraCategories.forEach { put(it.name) } })
         }
+        if (extraStyles.isNotEmpty()) {
+            put("extraStyles", JSONArray().apply { extraStyles.forEach { put(it.name) } })
+        }
         if (extraColors.isNotEmpty()) {
             put("extraColors", JSONArray().apply {
                 extraColors.forEach { put(JSONObject().put("name", it.name).put("argb", it.argb)) }
@@ -170,6 +185,11 @@ data class Clothing(
             extraCategories = o.optJSONArray("extraCategories")?.let { arr ->
                 (0 until arr.length()).mapNotNull { i ->
                     runCatching { Category.valueOf(arr.getString(i)) }.getOrNull()
+                }
+            } ?: emptyList(),
+            extraStyles = o.optJSONArray("extraStyles")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    runCatching { Style.valueOf(arr.getString(i)) }.getOrNull()
                 }
             } ?: emptyList(),
             extraColors = o.optJSONArray("extraColors")?.let { arr ->

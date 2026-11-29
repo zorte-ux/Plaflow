@@ -190,7 +190,7 @@ class AppState(context: Context) {
         try {
             val info = Updater.check(appContext)
             update = info
-            if (manual) updateMessage = if (info == null) "Tu as déjà la dernière version ✔" else null
+            if (manual) updateMessage = if (info == null) "Tu as déjà la dernière version" else null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -376,7 +376,7 @@ class AppState(context: Context) {
 fun Root(app: AppState) {
     var tab by remember { mutableIntStateOf(0) }
     val labels = listOf("Tenue", "Garde-robe", "Réglages")
-    val icons = listOf("👕", "🧺", "⚙️")
+    val icons = listOf(R.drawable.pf_shirt, R.drawable.pf_hanger, R.drawable.pf_settings)
 
     LaunchedEffect(Unit) { app.checkUpdate(false) }
 
@@ -387,7 +387,7 @@ fun Root(app: AppState) {
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i },
-                        icon = { Text(icons[i]) },
+                        icon = { PIcon(icons[i]) },
                         label = { Text(label) }
                     )
                 }

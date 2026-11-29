@@ -232,6 +232,9 @@ sealed class OutfitResult {
     data class Missing(val message: String) : OutfitResult()
 }
 
+/** Un conseil météo : icône + texte. */
+data class Tip(val icon: Int, val text: String)
+
 object OutfitEngine {
 
     private class Candidate(
@@ -257,7 +260,7 @@ object OutfitEngine {
         exclude: Set<String>,
         today: Long
     ): OutfitResult {
-        val pool = wardrobe.filter { !it.dirty && (style == null || it.style == style) }
+        val pool = wardrobe.filter { !it.dirty && (style == null || it.hasStyle(style)) }
         val context = buildString {
             if (style != null) append(" pour le style « ${style.label} »")
             if (wardrobe.any { it.dirty }) append(" (vêtements au sale exclus)")
@@ -357,22 +360,22 @@ object OutfitEngine {
     }
 
     /** Petits conseils pratiques selon la météo (affichés sur l'écran Tenue). */
-    fun tips(w: Weather, temp: Double): List<String> {
-        val t = mutableListOf<String>()
+    fun tips(w: Weather, temp: Double): List<Tip> {
+        val t = mutableListOf<Tip>()
         if (w.isSnowing) {
-            t.add("❄️ Neige : privilégie des chaussures imperméables.")
+            t.add(Tip(R.drawable.pf_snow, "Neige : privilégie des chaussures imperméables."))
         } else if (w.isRaining) {
             val pct = if (w.rainChance > 0.0) " (${w.rainChance.roundToInt()} %)" else ""
-            t.add("☔ Pluie probable$pct : prends un parapluie.")
+            t.add(Tip(R.drawable.pf_umbrella, "Pluie probable$pct : prends un parapluie."))
         }
-        if (temp < 5) t.add("🧣 Il fait très froid : bonnet, écharpe et gants si tu en as.")
-        if (temp >= 26 && w.code <= 1) t.add("🕶️ Grand soleil : lunettes de soleil et crème solaire.")
+        if (temp < 5) t.add(Tip(R.drawable.pf_scarf, "Il fait très froid : bonnet, écharpe et gants si tu en as."))
+        if (temp >= 26 && w.code <= 1) t.add(Tip(R.drawable.pf_glasses, "Grand soleil : lunettes de soleil et crème solaire."))
         if (w.windKmh >= Rules.WIND_MENTION) {
-            t.add("💨 Vent soutenu (${w.windKmh.roundToInt()} km/h) : une couche coupe-vent aide.")
+            t.add(Tip(R.drawable.pf_wind, "Vent soutenu (${w.windKmh.roundToInt()} km/h) : une couche coupe-vent aide."))
         }
         val spread = w.tempMax - w.tempMin
         if (spread >= 10) {
-            t.add("🌡️ ${spread.roundToInt()}° d'écart dans la journée : prévois une couche facile à enlever.")
+            t.add(Tip(R.drawable.pf_thermo, "${spread.roundToInt()}° d'écart dans la journée : prévois une couche facile à enlever."))
         }
         return t
     }

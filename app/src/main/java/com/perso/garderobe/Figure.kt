@@ -3,6 +3,9 @@ package com.perso.garderobe
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -13,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,8 +56,8 @@ private fun badgeSpot(role: Category, type: AccessoryType?): Offset = when (role
     Category.CHAUSSURES -> Offset(150f, 426f)
     Category.ACCESSOIRE -> when (type) {
         AccessoryType.BONNET -> Offset(142f, 20f)
-        AccessoryType.CASQUETTE -> Offset(152f, 48f)
-        AccessoryType.LUNETTES -> Offset(56f, 48f)
+        AccessoryType.CASQUETTE -> Offset(152f, 36f)
+        AccessoryType.LUNETTES -> Offset(56f, 44f)
         AccessoryType.COLLIER -> Offset(124f, 100f)
         AccessoryType.CRAVATE -> Offset(128f, 160f)
         AccessoryType.MONTRE -> Offset(24f, 226f)
@@ -79,17 +83,34 @@ private fun isShorts(c: Clothing): Boolean {
 
 @Composable
 fun OutfitFigure(o: Outfit, modifier: Modifier = Modifier) {
-    val outline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+    // contour fixe (foncé) : le personnage reste lisible quel que soit le décor
+    val outline = Color(0xFF2B2B3A).copy(alpha = 0.6f)
     val s = FIG_HEIGHT_DP / FIG_H
+    val season = remember { Season.of() }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .padding(vertical = 12.dp),
+            .clip(RoundedCornerShape(20.dp)),
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(width = (FIG_W * s).dp, height = FIG_HEIGHT_DP.dp)) {
+        SeasonBackdrop(season, Modifier.matchParentSize())
+        Row(
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp)
+                .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(50))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PIcon(season.iconRes, size = 14.dp, tint = Color.White)
+            Spacer(Modifier.width(6.dp))
+            Text(season.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Box(
+            Modifier
+                .padding(vertical = 12.dp)
+                .size(width = (FIG_W * s).dp, height = FIG_HEIGHT_DP.dp)
+        ) {
             Canvas(Modifier.fillMaxSize()) {
                 val k = size.width / FIG_W
                 scale(k, pivot = Offset.Zero) { drawFigure(o, outline) }
@@ -163,9 +184,15 @@ private fun DrawScope.drawFigure(o: Outfit, outline: Color) {
     rr(skin, 91f, 58f, 18f, 34f, 6f)
     drawCircle(skin, 24f, Offset(100f, 40f))
     drawCircle(outline, 24f, Offset(100f, 40f), style = Stroke(1.6f))
-    drawCircle(dark, 2.2f, Offset(92f, 50f))
-    drawCircle(dark, 2.2f, Offset(108f, 50f))
-    drawArc(dark, 25f, 130f, false, Offset(92f, 51f), Size(16f, 10f), style = Stroke(1.6f))
+    // yeux : blanc + pupille au CENTRE = le regard est fixé droit devant
+    for (ex in listOf(91f, 109f)) {
+        drawOval(Color.White, Offset(ex - 4.6f, 37f), Size(9.2f, 10f))
+        drawOval(outline, Offset(ex - 4.6f, 37f), Size(9.2f, 10f), style = Stroke(1f))
+        drawCircle(dark, 2.7f, Offset(ex, 42f))
+        drawCircle(Color.White, 0.9f, Offset(ex - 0.9f, 41f))
+    }
+    // petit sourire
+    drawArc(dark, 25f, 130f, false, Offset(92f, 49f), Size(16f, 9f), style = Stroke(1.6f))
 
     // ---- bas (pantalon ou short) ----
     val basCols = cols(o.bottom)
@@ -233,7 +260,7 @@ private fun DrawScope.drawFigure(o: Outfit, outline: Color) {
             AccessoryType.BONNET -> {
                 drawArc(c, 180f, 180f, true, Offset(73f, 8f), Size(54f, 54f))
                 drawArc(outline, 180f, 180f, true, Offset(73f, 8f), Size(54f, 54f), style = Stroke(1.6f))
-                rr(lerp(c, Color.Black, 0.15f), 72f, 30f, 56f, 14f, 6f)
+                rr(lerp(c, Color.Black, 0.15f), 72f, 25f, 56f, 12f, 6f)
                 val pom = lerp(c, Color.White, 0.25f)
                 drawCircle(pom, 7f, Offset(100f, 9f))
                 drawCircle(outline, 7f, Offset(100f, 9f), style = Stroke(1.6f))
@@ -242,16 +269,16 @@ private fun DrawScope.drawFigure(o: Outfit, outline: Color) {
                 drawArc(c, 180f, 180f, true, Offset(74f, 10f), Size(52f, 52f))
                 drawArc(outline, 180f, 180f, true, Offset(74f, 10f), Size(52f, 52f), style = Stroke(1.6f))
                 val visor = lerp(c, Color.Black, 0.25f)
-                drawOval(visor, Offset(76f, 34f), Size(48f, 13f))
-                drawOval(outline, Offset(76f, 34f), Size(48f, 13f), style = Stroke(1.6f))
+                drawOval(visor, Offset(76f, 26f), Size(48f, 11f))
+                drawOval(outline, Offset(76f, 26f), Size(48f, 11f), style = Stroke(1.6f))
                 drawCircle(visor, 3f, Offset(100f, 10f))
             }
             AccessoryType.LUNETTES -> {
-                drawCircle(c.copy(alpha = 0.35f), 6.5f, Offset(92f, 50f))
-                drawCircle(c.copy(alpha = 0.35f), 6.5f, Offset(108f, 50f))
-                drawCircle(c, 6.5f, Offset(92f, 50f), style = Stroke(2.2f))
-                drawCircle(c, 6.5f, Offset(108f, 50f), style = Stroke(2.2f))
-                drawLine(c, Offset(98.5f, 50f), Offset(101.5f, 50f), 2.2f)
+                drawCircle(c.copy(alpha = 0.3f), 7f, Offset(91f, 42f))
+                drawCircle(c.copy(alpha = 0.3f), 7f, Offset(109f, 42f))
+                drawCircle(c, 7f, Offset(91f, 42f), style = Stroke(2.2f))
+                drawCircle(c, 7f, Offset(109f, 42f), style = Stroke(2.2f))
+                drawLine(c, Offset(98f, 42f), Offset(102f, 42f), 2.2f)
             }
             AccessoryType.MONTRE -> rotate(7f, Offset(66f, 94f)) {
                 rr(c, 55f, 226f, 22f, 10f, 3f)
