@@ -99,7 +99,7 @@ fun ThemeSettingsCard(app: AppState) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 ACCENTS.forEach { (_, argb) ->
-                    Box(Modifier.clickable { app.setAccent(argb); custom = false }) {
+                    Box(Modifier.clickable { app.updateAccent(argb); custom = false }) {
                         ColorDot(argb, 40.dp, selected = !custom && app.accent == argb)
                     }
                 }
@@ -117,32 +117,32 @@ fun ThemeSettingsCard(app: AppState) {
                 Text("Rouge")
                 Slider(
                     value = AColor.red(app.accent).toFloat(),
-                    onValueChange = { app.setAccent(AColor.rgb(it.roundToInt(), AColor.green(app.accent), AColor.blue(app.accent))) },
+                    onValueChange = { app.updateAccent(AColor.rgb(it.roundToInt(), AColor.green(app.accent), AColor.blue(app.accent))) },
                     valueRange = 0f..255f
                 )
                 Text("Vert")
                 Slider(
                     value = AColor.green(app.accent).toFloat(),
-                    onValueChange = { app.setAccent(AColor.rgb(AColor.red(app.accent), it.roundToInt(), AColor.blue(app.accent))) },
+                    onValueChange = { app.updateAccent(AColor.rgb(AColor.red(app.accent), it.roundToInt(), AColor.blue(app.accent))) },
                     valueRange = 0f..255f
                 )
                 Text("Bleu")
                 Slider(
                     value = AColor.blue(app.accent).toFloat(),
-                    onValueChange = { app.setAccent(AColor.rgb(AColor.red(app.accent), AColor.green(app.accent), it.roundToInt())) },
+                    onValueChange = { app.updateAccent(AColor.rgb(AColor.red(app.accent), AColor.green(app.accent), it.roundToInt())) },
                     valueRange = 0f..255f
                 )
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(checked = app.amoled, onCheckedChange = { app.setAmoled(it) })
+                Switch(checked = app.amoled, onCheckedChange = { app.updateAmoled(it) })
                 Spacer(Modifier.width(12.dp))
                 Text("Fond noir pur en mode sombre (écrans OLED)", modifier = Modifier.weight(1f))
             }
 
             TextButton(onClick = {
-                app.setAccent(DEFAULT_ACCENT)
-                app.setAmoled(false)
+                app.updateAccent(DEFAULT_ACCENT)
+                app.updateAmoled(false)
                 app.setTheme(0)
                 custom = false
             }) { Text("↩︎ Rétablir le thème par défaut") }

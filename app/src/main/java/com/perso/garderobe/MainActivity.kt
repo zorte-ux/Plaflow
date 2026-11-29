@@ -239,12 +239,12 @@ class AppState(context: Context) {
         storage.saveTheme(mode)
     }
 
-    fun setAccent(argb: Int) {
+    fun updateAccent(argb: Int) {
         accent = argb
         storage.saveAccent(argb)
     }
 
-    fun setAmoled(on: Boolean) {
+    fun updateAmoled(on: Boolean) {
         amoled = on
         storage.saveAmoled(on)
     }
