@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,6 +65,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -109,38 +111,6 @@ fun warmthLabel(w: Int) = when (w) {
 }
 
 fun warmthDots(w: Int): String = "●".repeat(w) + "○".repeat(5 - w)
-
-fun categoryEmoji(c: Category): String = when (c) {
-    Category.HAUT -> "👕"
-    Category.PULL -> "🧶"
-    Category.BAS -> "👖"
-    Category.CHAUSSURES -> "👟"
-    Category.MANTEAU -> "🧥"
-    Category.ACCESSOIRE -> "🧣"
-}
-
-fun weatherEmoji(code: Int, snowing: Boolean): String = when {
-    snowing -> "❄️"
-    code == 0 -> "☀️"
-    code in 1..2 -> "🌤️"
-    code == 3 -> "☁️"
-    code == 45 || code == 48 -> "🌫️"
-    code in 51..67 -> "🌧️"
-    code in 71..77 -> "❄️"
-    code in 80..82 -> "🌦️"
-    code in 95..99 -> "⛈️"
-    else -> "🌡️"
-}
-
-fun greeting(): String {
-    val h = LocalTime.now().hour
-    return when {
-        h < 5 -> "Bonne nuit 🌙"
-        h < 12 -> "Bonjour ☀️"
-        h < 18 -> "Bon après-midi 👋"
-        else -> "Bonsoir 🌙"
-    }
-}
 
 fun sampleClothes(): List<Clothing> {
     fun c(
@@ -234,20 +204,36 @@ fun ItemThumb(
                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), shape),
             contentAlignment = Alignment.Center
         ) {
-            Text(accessoryType?.emoji ?: categoryEmoji(category), fontSize = (size.value * 0.45f).sp)
+            val base = Color(argb)
+            val fg = if (base.luminance() > 0.55f) Color(0xFF2A2A33) else Color.White
+            PIcon(clothingIconRes(category, accessoryType), size = size * 0.5f, tint = fg)
         }
     }
 }
 
 @Composable
-fun StatPill(text: String) {
+fun StatPill(text: String, icon: Int? = null) {
     Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.22f)) {
-        Text(
-            text,
-            color = Color.White,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (icon != null) PIcon(icon, size = 16.dp, tint = Color.White)
+            Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** Une ligne « icône + texte + interrupteur ». */
+@Composable
+fun SwitchRow(icon: Int, text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Switch(checked = checked, onCheckedChange = onChange)
+        Spacer(Modifier.width(12.dp))
+        PIcon(icon, size = 20.dp, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        Text(text)
     }
 }
 
@@ -286,11 +272,15 @@ fun OutfitScreen(app: AppState) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Column {
-            Text(
-                greeting(),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PIcon(greetingIconRes(), size = 18.dp, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    greeting(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Text(
                 "Ta tenue du jour",
                 style = MaterialTheme.typography.headlineMedium,
@@ -311,34 +301,26 @@ fun OutfitScreen(app: AppState) {
                         containerColor = MaterialTheme.colorScheme.secondaryContainer
                     )
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        tips.forEach {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        tips.forEach { tip ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                PIcon(tip.icon, size = 22.dp, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                Text(
+                                    tip.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        SectionTitle("Style")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = app.styleFilter == null,
-                onClick = { app.styleFilter = null },
-                label = { Text("Tous") }
-            )
-            Style.entries.forEach { s ->
-                FilterChip(
-                    selected = app.styleFilter == s,
-                    onClick = { app.styleFilter = s },
-                    label = { Text(s.label) }
-                )
-            }
-        }
+        StyleFilterBar(selected = app.styleFilter, onSelect = { app.styleFilter = it })
 
         Button(
             onClick = { scope.launch { app.suggest(false) } },
@@ -346,7 +328,9 @@ fun OutfitScreen(app: AppState) {
             shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth().height(64.dp)
         ) {
-            Text("✨ Que mettre aujourd'hui ?", style = MaterialTheme.typography.titleMedium)
+            PIcon(R.drawable.pf_sparkles, size = 24.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Que mettre aujourd'hui ?", style = MaterialTheme.typography.titleMedium)
         }
 
         when (val r = app.result) {
@@ -358,13 +342,21 @@ fun OutfitScreen(app: AppState) {
                         onClick = { scope.launch { app.suggest(true) } },
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.weight(1f).height(54.dp)
-                    ) { Text("🔄 Autre idée") }
+                    ) {
+                        PIcon(R.drawable.pf_refresh, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Autre idée")
+                    }
                     Button(
                         onClick = { app.wearToday(r.outfit) },
                         enabled = !worn,
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.weight(1f).height(54.dp)
-                    ) { Text(if (worn) "Portée ✔" else "👍 Je la porte") }
+                    ) {
+                        PIcon(R.drawable.pf_check, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (worn) "Portée" else "Je la porte")
+                    }
                 }
             }
             is OutfitResult.Missing -> Text(r.message, color = MaterialTheme.colorScheme.error)
@@ -390,14 +382,21 @@ fun WeatherHero(app: AppState, onRefresh: () -> Unit) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (w != null) "📍 ${w.city}" else "Météo",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    if (w != null) {
+                        PIcon(R.drawable.pf_pin, size = 20.dp, tint = Color.White)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        if (w != null) w.city else "Météo",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
                 TextButton(onClick = onRefresh, enabled = !app.loading) {
-                    Text("🔄 Actualiser", color = Color.White)
+                    PIcon(R.drawable.pf_refresh, size = 18.dp, tint = Color.White)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Actualiser", color = Color.White)
                 }
             }
             if (app.loading) {
@@ -422,12 +421,12 @@ fun WeatherHero(app: AppState, onRefresh: () -> Unit) {
                             color = Color.White
                         )
                     }
-                    Text(weatherEmoji(w.code, w.isSnowing), fontSize = 64.sp)
+                    PIcon(weatherIconRes(w.code, w.isSnowing), size = 76.dp, tint = Color.White)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatPill("↓${w.tempMin.roundToInt()}° ↑${w.tempMax.roundToInt()}°")
-                    StatPill("💨 ${w.windKmh.roundToInt()} km/h")
-                    StatPill("☔ ${w.rainChance.roundToInt()} %")
+                    StatPill("${w.windKmh.roundToInt()} km/h", R.drawable.pf_wind)
+                    StatPill("${w.rainChance.roundToInt()} %", R.drawable.pf_umbrella)
                 }
             } else {
                 Text("Météo non chargée.", color = Color.White)
@@ -461,12 +460,12 @@ fun OutfitCard(o: Outfit) {
                         )
                         Text(
                             (if (item.hasWarmth) "${item.colorLabel} · chaleur ${item.warmth}/5" else item.colorLabel) +
-                                if (item.waterproof) " · 💧" else "",
+                                if (item.waterproof) " · imperméable" else "",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (item.favorite) Text("❤️")
+                    if (item.favorite) PIcon(R.drawable.pf_heart_fill, size = 20.dp, tint = Color(0xFFE53935))
                 }
             }
             Surface(
@@ -537,7 +536,8 @@ fun WardrobeScreen(app: AppState) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("🔍 Rechercher (nom, couleur)") },
+                    placeholder = { Text("Rechercher (nom, couleur)") },
+                    leadingIcon = { PIcon(R.drawable.pf_search, size = 20.dp) },
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
@@ -565,7 +565,11 @@ fun WardrobeScreen(app: AppState) {
                     TextButton(
                         onClick = { app.markAllClean() },
                         modifier = Modifier.padding(horizontal = 8.dp)
-                    ) { Text("🧺 Tout remettre au propre ($dirtyCount au sale)") }
+                    ) {
+                        PIcon(R.drawable.pf_basket, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Tout remettre au propre ($dirtyCount au sale)")
+                    }
                 }
                 if (app.clothes.isEmpty()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -607,8 +611,8 @@ fun WardrobeScreen(app: AppState) {
                                     )
                                     Text(
                                         (if (c.hasWarmth) "${warmthDots(c.warmth)} · " else "") +
-                                            c.style.label +
-                                            if (c.waterproof) " · 💧" else "",
+                                            c.styleLabel +
+                                            if (c.waterproof) " · imperméable" else "",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -622,10 +626,18 @@ fun WardrobeScreen(app: AppState) {
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     IconButton(onClick = { app.toggleFavorite(c) }) {
-                                        Text(if (c.favorite) "❤️" else "🤍", fontSize = 22.sp)
+                                        PIcon(
+                                            if (c.favorite) R.drawable.pf_heart_fill else R.drawable.pf_heart,
+                                            size = 24.dp,
+                                            tint = if (c.favorite) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                     IconButton(onClick = { app.toggleDirty(c) }) {
-                                        Text(if (c.dirty) "🧺" else "✨", fontSize = 20.sp)
+                                        PIcon(
+                                            if (c.dirty) R.drawable.pf_basket else R.drawable.pf_sparkles,
+                                            size = 22.dp,
+                                            tint = if (c.dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }
@@ -683,7 +695,7 @@ fun ClothingForm(
     var size by remember { mutableStateOf(initial?.size ?: "") }
     var warmth by remember { mutableIntStateOf(initial?.warmth ?: 2) }
     var waterproof by remember { mutableStateOf(initial?.waterproof ?: false) }
-    var style by remember { mutableStateOf(initial?.style ?: Style.DECONTRACTE) }
+    var styles by remember { mutableStateOf(initial?.styles ?: listOf(Style.DECONTRACTE)) }
     var accType by remember { mutableStateOf(initial?.accessoryType ?: AccessoryType.ECHARPE) }
     var favorite by remember { mutableStateOf(initial?.favorite ?: false) }
     var dirty by remember { mutableStateOf(initial?.dirty ?: false) }
@@ -729,7 +741,11 @@ fun ClothingForm(
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
                     shape = RoundedCornerShape(16.dp)
-                ) { Text("📷 Choisir une photo") }
+                ) {
+                    PIcon(R.drawable.pf_camera, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Choisir une photo")
+                }
                 if (photoRev > 0) {
                     TextButton(onClick = { photoRev = 0 }) { Text("Retirer la photo") }
                 }
@@ -768,7 +784,8 @@ fun ClothingForm(
                     FilterChip(
                         selected = accType == t,
                         onClick = { accType = t },
-                        label = { Text("${t.emoji} ${t.label}") }
+                        leadingIcon = { PIcon(accessoryIconRes(t), size = 18.dp) },
+                        label = { Text(t.label) }
                     )
                 }
             }
@@ -806,7 +823,8 @@ fun ClothingForm(
                     selected = true,
                     onClick = { if (colors.size > 1) colors = colors.filterIndexed { j, _ -> j != i } },
                     leadingIcon = { ColorDot(c.argb, 18.dp) },
-                    label = { Text((if (i == 0) "★ " else "") + c.name + "  ✕") }
+                    trailingIcon = { PIcon(R.drawable.pf_close, size = 14.dp) },
+                    label = { Text(c.name + if (i == 0) " · principale" else "") }
                 )
             }
         }
@@ -861,28 +879,17 @@ fun ClothingForm(
             )
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = waterproof, onCheckedChange = { waterproof = it })
-            Spacer(Modifier.width(12.dp))
-            Text("💧 Imperméable")
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = favorite, onCheckedChange = { favorite = it })
-            Spacer(Modifier.width(12.dp))
-            Text("❤️ Favori (proposé plus souvent)")
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = dirty, onCheckedChange = { dirty = it })
-            Spacer(Modifier.width(12.dp))
-            Text("🧺 Au sale (jamais proposé)")
-        }
+        SwitchRow(R.drawable.pf_drop, "Imperméable", waterproof) { waterproof = it }
+        SwitchRow(R.drawable.pf_heart, "Favori (proposé plus souvent)", favorite) { favorite = it }
+        SwitchRow(R.drawable.pf_basket, "Au sale (jamais proposé)", dirty) { dirty = it }
 
-        SectionTitle("Style")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Style.entries.forEach { s ->
-                FilterChip(selected = style == s, onClick = { style = s }, label = { Text(s.label) })
-            }
-        }
+        SectionTitle("Styles")
+        Text(
+            "Tu peux en choisir plusieurs (ex : un blazer = Travail + Soirée).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        StyleMultiPicker(selected = styles, onChange = { styles = it })
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
@@ -905,7 +912,8 @@ fun ClothingForm(
                             size = size.trim(),
                             warmth = if (usesWarmth) warmth else 2,
                             waterproof = waterproof,
-                            style = style,
+                            style = styles.first(),
+                            extraStyles = styles.drop(1),
                             favorite = favorite,
                             dirty = dirty,
                             wornCount = initial?.wornCount ?: 0,
@@ -922,7 +930,9 @@ fun ClothingForm(
         }
         if (initial != null) {
             TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth()) {
-                Text("🗑 Supprimer ce vêtement", color = MaterialTheme.colorScheme.error)
+                PIcon(R.drawable.pf_trash, size = 18.dp, tint = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.width(8.dp))
+                Text("Supprimer ce vêtement", color = MaterialTheme.colorScheme.error)
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -944,7 +954,7 @@ fun SettingsScreen(app: AppState) {
         if (uri != null) {
             info = try {
                 app.export(uri)
-                "Sauvegarde enregistrée ✔"
+                "Sauvegarde enregistrée"
             } catch (e: Exception) {
                 "Échec de l'export : ${e.message}"
             }
@@ -955,7 +965,7 @@ fun SettingsScreen(app: AppState) {
     ) { uri ->
         if (uri != null) {
             info = try {
-                "${app.importMerge(uri)} vêtement(s) importé(s) ✔"
+                "${app.importMerge(uri)} vêtement(s) importé(s)"
             } catch (e: Exception) {
                 "Fichier invalide : ${e.message}"
             }
@@ -976,13 +986,26 @@ fun SettingsScreen(app: AppState) {
 
         AppCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionTitle("📊 Statistiques")
+                SectionHeader(R.drawable.pf_chart, "Statistiques")
                 val total = app.clothes.size
                 val fav = app.clothes.count { it.favorite }
                 val dirty = app.clothes.count { it.dirty }
                 val most = app.clothes.filter { it.wornCount > 0 }.maxByOrNull { it.wornCount }
-                Text("👕 $total vêtements · ❤️ $fav favoris · 🧺 $dirty au sale")
-                if (most != null) Text("🏆 Le plus porté : ${most.name} (${most.wornCount} fois)")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    IconLabel(R.drawable.pf_shirt, "$total vêtements", tint = MaterialTheme.colorScheme.primary)
+                    IconLabel(R.drawable.pf_heart_fill, "$fav favoris", tint = Color(0xFFE53935))
+                    IconLabel(R.drawable.pf_basket, "$dirty au sale", tint = MaterialTheme.colorScheme.primary)
+                }
+                if (most != null) {
+                    IconLabel(
+                        R.drawable.pf_trophy,
+                        "Le plus porté : ${most.name} (${most.wornCount} fois)",
+                        tint = Color(0xFFF59E0B)
+                    )
+                }
                 Text(
                     "Astuce : « Je la porte » sur l'écran Tenue fait tourner tes vêtements pour éviter de remettre toujours les mêmes.",
                     style = MaterialTheme.typography.bodySmall,
@@ -993,7 +1016,7 @@ fun SettingsScreen(app: AppState) {
 
         AppCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle("📍 Lieu de la météo")
+                SectionHeader(R.drawable.pf_pin, "Lieu de la météo")
                 Text("Actuel : ${app.place?.name ?: "position GPS du téléphone"}")
                 OutlinedTextField(
                     value = cityInput, onValueChange = { cityInput = it },
@@ -1001,7 +1024,7 @@ fun SettingsScreen(app: AppState) {
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Button(
-                    onClick = { scope.launch { info = if (app.setCity(cityInput)) "Ville enregistrée ✔" else app.message } },
+                    onClick = { scope.launch { info = if (app.setCity(cityInput)) "Ville enregistrée" else app.message } },
                     enabled = cityInput.isNotBlank(),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().height(52.dp)
@@ -1019,7 +1042,7 @@ fun SettingsScreen(app: AppState) {
 
         AppCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle("💾 Sauvegarde")
+                SectionHeader(R.drawable.pf_save, "Sauvegarde")
                 Button(
                     onClick = { exportLauncher.launch("garde-robe.json") },
                     shape = RoundedCornerShape(16.dp),

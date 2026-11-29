@@ -3,6 +3,8 @@ package com.perso.garderobe
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,12 +42,16 @@ fun UpdateBanner(app: AppState) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        "🆕 Nouvelle version disponible",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PIcon(R.drawable.pf_sparkles, size = 18.dp, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Nouvelle version disponible",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                     Text(
                         "Build ${info.versionCode}${sizeText(info.sizeBytes)}",
                         style = MaterialTheme.typography.bodySmall,
@@ -77,7 +83,7 @@ fun UpdateSettingsCard(app: AppState) {
     val info = app.update
     AppCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle("🔄 Mises à jour")
+            SectionHeader(R.drawable.pf_refresh, "Mises à jour")
             Text("Version installée : build ${app.installedBuild}")
             Text(
                 "Source : GitHub (${Updater.REPO})",
@@ -97,7 +103,11 @@ fun UpdateSettingsCard(app: AppState) {
                     onClick = { app.startUpdate() },
                     enabled = app.updateProgress == null,
                     shape = RoundedCornerShape(16.dp)
-                ) { Text("⬇️ Télécharger et installer") }
+                ) {
+                    PIcon(R.drawable.pf_download, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Télécharger et installer")
+                }
             } else {
                 OutlinedButton(
                     onClick = { scope.launch { app.checkUpdate(true) } },

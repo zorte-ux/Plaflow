@@ -80,7 +80,7 @@ fun ThemeSettingsCard(app: AppState) {
     var custom by remember { mutableStateOf(false) }
     AppCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SectionTitle("🎨 Apparence")
+            SectionHeader(R.drawable.pf_palette, "Apparence")
 
             Text("Mode", fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
